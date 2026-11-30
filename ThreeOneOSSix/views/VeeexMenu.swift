@@ -43,6 +43,7 @@ enum VeeexSound {
     private static var player: AVAudioPlayer?
 
     static func play(_ name: String, fallback: Bool = true) {
+        activateSession()
         for ext in ["mp3", "m4a", "caf", "wav", "aiff"] {
             for resource in [name, "\(name).\(ext)"] {
                 if let url = Bundle.main.url(
@@ -50,7 +51,9 @@ enum VeeexSound {
                     withExtension: ext,
                     subdirectory: "Patches"
                 ) ?? Bundle.main.url(forResource: resource, withExtension: ext) {
+                    player?.stop()
                     player = try? AVAudioPlayer(contentsOf: url)
+                    player?.volume = 1.0
                     player?.play()
                     return
                 }
@@ -59,6 +62,12 @@ enum VeeexSound {
         if fallback {
             AudioServicesPlaySystemSound(name == "on" ? 1104 : 1105)
         }
+    }
+
+    private static func activateSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? session.setActive(true, options: [])
     }
 }
 
