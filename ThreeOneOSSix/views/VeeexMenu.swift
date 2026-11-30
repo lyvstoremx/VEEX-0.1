@@ -28,11 +28,16 @@ enum VeeexSound {
 
     static func play(_ name: String, fallback: Bool = true) {
         for ext in ["mp3", "m4a", "caf", "wav", "aiff"] {
-            if let url = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "Patches")
-                ?? Bundle.main.url(forResource: name, withExtension: ext) {
-                player = try? AVAudioPlayer(contentsOf: url)
-                player?.play()
-                return
+            for resource in [name, "\(name).\(ext)"] {
+                if let url = Bundle.main.url(
+                    forResource: resource,
+                    withExtension: ext,
+                    subdirectory: "Patches"
+                ) ?? Bundle.main.url(forResource: resource, withExtension: ext) {
+                    player = try? AVAudioPlayer(contentsOf: url)
+                    player?.play()
+                    return
+                }
             }
         }
         if fallback {
@@ -383,7 +388,7 @@ enum VeeexRunner {
         do {
             try DevicePatchService.restore(receipt: receipt)
         } catch PatchPackageError.restoreTargetsChanged(_) {
-            try DevicePatchService.restore(receipt: receipt, allowChangedTargets: true)
+            try PatchDeviceService.restore(receipt: receipt, allowChangedTargets: true)
         }
     }
 
