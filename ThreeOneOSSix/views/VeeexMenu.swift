@@ -408,7 +408,7 @@ enum VeeexRunner {
         do {
             try DevicePatchService.restore(receipt: receipt)
         } catch PatchPackageError.restoreTargetsChanged(_) {
-            try PatchDeviceService.restore(receipt: receipt, allowChangedTargets: true)
+            try DevicePatchService.restore(receipt: receipt, allowChangedTargets: true)
         }
     }
 
