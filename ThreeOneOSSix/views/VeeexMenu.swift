@@ -21,6 +21,8 @@ enum VeeexTheme {
     static let textSecondary = Color(white: 0.58)
     static let good = Color(red: 0.20, green: 0.85, blue: 0.45)
     static let bad = Color(red: 1.0, green: 0.32, blue: 0.32)
+    static let holoRojo = Color(red: 0.90, green: 0.22, blue: 0.22)
+    static let holoNegro = Color(white: 0.90)
 }
 
 enum VeeexSound {
@@ -234,10 +236,10 @@ enum VeeexKey {
 // MARK: - Catálogo
 
 enum VeeexAim: String, CaseIterable, Identifiable, Hashable {
-    case cuello, head, drag, pecho
-    case cuelloAntena = "cuello_antena"
+    case head, drag, cuello, pecho
     case headAntena = "head_antena"
     case dragAntena = "drag_antena"
+    case cuelloAntena = "cuello_antena"
     case pechoAntena = "pecho_antena"
 
     var id: String { rawValue }
@@ -253,8 +255,8 @@ enum VeeexAim: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    static var withoutAntenna: [VeeexAim] { allCases.filter { !$0.hasAntenna } }
-    static var withAntenna: [VeeexAim] { allCases.filter { $0.hasAntenna } }
+    static var withoutAntenna: [VeeexAim] { [.head, .drag, .cuello, .pecho] }
+    static var withAntenna: [VeeexAim] { [.headAntena, .dragAntena, .cuelloAntena, .pechoAntena] }
 }
 
 enum VeeexMagic: String, CaseIterable, Identifiable, Hashable {
@@ -266,10 +268,10 @@ enum VeeexMagic: String, CaseIterable, Identifiable, Hashable {
 }
 
 enum VeeexHolo: String, CaseIterable, Identifiable, Hashable {
-    case armasNegro = "holo_armas_negro"
+    case personajeRojo = "holo_personaje_rojo"
     case armasRojo = "holo_armas_rojo"
     case personajeNegro = "holo_personaje_negro"
-    case personajeRojo = "holo_personaje_rojo"
+    case armasNegro = "holo_armas_negro"
 
     var id: String { rawValue }
     var packageName: String { rawValue }
@@ -282,6 +284,9 @@ enum VeeexHolo: String, CaseIterable, Identifiable, Hashable {
         case .personajeRojo: return "Personaje rojo"
         }
     }
+
+    static var rojos: [VeeexHolo] { [.personajeRojo, .armasRojo] }
+    static var negros: [VeeexHolo] { [.personajeNegro, .armasNegro] }
 }
 
 enum VeeexError: LocalizedError {
@@ -487,21 +492,32 @@ struct VeeexContacts: View {
 struct VeeexSection<Content: View>: View {
     let title: String
     let subtitle: String?
+    let tint: Color
     let content: Content
 
-    init(title: String, subtitle: String? = nil, @ViewBuilder content: () -> Content) {
+    init(
+        title: String,
+        subtitle: String? = nil,
+        tint: Color = VeeexTheme.silver,
+        @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.subtitle = subtitle
+        self.tint = tint
         self.content = content()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Circle()
+                    .fill(tint)
+                    .frame(width: 6, height: 6)
+                    .shadow(color: tint.opacity(0.8), radius: 5)
                 Text(title)
                     .font(.system(size: 13, weight: .bold))
                     .tracking(1.2)
-                    .foregroundStyle(VeeexTheme.silver)
+                    .foregroundStyle(tint)
                 Spacer()
                 if let subtitle {
                     Text(subtitle)
@@ -515,7 +531,7 @@ struct VeeexSection<Content: View>: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14)
-                        .stroke(VeeexTheme.accent.opacity(0.18), lineWidth: 1)
+                        .stroke(tint.opacity(0.20), lineWidth: 1)
                 )
         }
     }
@@ -842,52 +858,84 @@ struct VeeexMenuView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    VeeexLogo(compact: true)
-                        .frame(maxWidth: .infinity)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        metodoHeader
+                            .id("top")
 
-                    licenseBar
-                    statusBar
+                        VeeexLogo(compact: true)
+                            .frame(maxWidth: .infinity)
 
-                    VeeexSection(title: "AIMBOT", subtitle: "solo uno a la vez") {
-                        ForEach(VeeexAim.withoutAntenna) { aimRow($0) }
-                    }
-                    VeeexSection(title: "AIMBOT CON ANTENA", subtitle: "reemplaza al anterior") {
-                        ForEach(VeeexAim.withAntenna) { aimRow($0) }
-                    }
-                    VeeexSection(title: "BALAS MÁGICAS", subtitle: "solo una a la vez") {
-                        ForEach(VeeexMagic.allCases) { magicRow($0) }
-                    }
-                    VeeexSection(title: "HOLOGRAMAS", subtitle: "se pueden mezclar") {
-                        holoRow("Armas negro", isOn: $holoArmasNegro)
-                        holoRow("Armas rojo", isOn: $holoArmasRojo)
-                        holoRow("Personaje negro", isOn: $holoPersonajeNegro)
-                        holoRow("Personaje rojo", isOn: $holoPersonajeRojo)
-                    }
+                        licenseBar
+                        statusBar
 
-                    actions
+                        VeeexSection(
+                            title: "HOLOGRAMAS ROJOS",
+                            subtitle: "se pueden mezclar",
+                            tint: VeeexTheme.holoRojo
+                        ) {
+                            holoRow(.personajeRojo, isOn: $holoPersonajeRojo)
+                            holoRow(.armasRojo, isOn: $holoArmasRojo)
+                        }
 
-                    if let status {
-                        Text(status)
-                            .font(.footnote)
+                        VeeexSection(
+                            title: "HOLOGRAMAS NEGROS",
+                            subtitle: "se pueden mezclar",
+                            tint: VeeexTheme.holoNegro
+                        ) {
+                            holoRow(.personajeNegro, isOn: $holoPersonajeNegro)
+                            holoRow(.armasNegro, isOn: $holoArmasNegro)
+                        }
+
+                        VeeexSection(title: "AIMBOT", subtitle: "solo uno a la vez") {
+                            ForEach(VeeexAim.withoutAntenna) { aimRow($0) }
+                        }
+
+                        VeeexSection(title: "AIMBOT CON ANTENA", subtitle: "reemplaza al anterior") {
+                            ForEach(VeeexAim.withAntenna) { aimRow($0) }
+                        }
+
+                        VeeexSection(title: "BALAS MÁGICAS", subtitle: "solo una a la vez") {
+                            ForEach(VeeexMagic.allCases) { magicRow($0) }
+                        }
+
+                        actions(scrollTop: {
+                            withAnimation(.easeOut(duration: 0.35)) {
+                                proxy.scrollTo("top", anchor: .top)
+                            }
+                        })
+
+                        if let status {
+                            Text(status)
+                                .font(.footnote)
+                                .foregroundStyle(VeeexTheme.textSecondary)
+                        }
+
+                        VeeexContacts()
+                            .padding(.top, 4)
+
+                        Text("Cierra Free Fire antes de aplicar o desactivar.")
+                            .font(.system(size: 10))
                             .foregroundStyle(VeeexTheme.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
                     }
-
-                    VeeexContacts()
-                        .padding(.top, 4)
-
-                    Text("Cierra Free Fire antes de aplicar o desactivar.")
-                        .font(.system(size: 10))
-                        .foregroundStyle(VeeexTheme.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(20)
                 }
-                .padding(20)
-            }
-            .background(VeeexTheme.background.ignoresSafeArea())
-            .overlay {
-                if showDone {
-                    doneBadge
+                .background(VeeexTheme.background.ignoresSafeArea())
+                .overlay {
+                    if showDone {
+                        doneBadge
+                    }
+                }
+                .onAppear { applied = VeeexRunner.activeReceipt() != nil }
+                .alert("Error", isPresented: Binding(
+                    get: { errorText != nil },
+                    set: { if !$0 { errorText = nil } }
+                )) {
+                    Button("Cerrar", role: .cancel) { errorText = nil }
+                } message: {
+                    Text(errorText ?? "")
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -900,16 +948,63 @@ struct VeeexMenuView: View {
             }
             .toolbarBackground(VeeexTheme.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .onAppear { applied = VeeexRunner.activeReceipt() != nil }
-            .alert("Error", isPresented: Binding(
-                get: { errorText != nil },
-                set: { if !$0 { errorText = nil } }
-            )) {
-                Button("Cerrar", role: .cancel) { errorText = nil }
-            } message: {
-                Text(errorText ?? "")
-            }
         }
+    }
+
+    private var metodoHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(VeeexTheme.accent)
+                Text("USAR MÉTODO 40%")
+                    .font(.system(size: 16, weight: .black))
+                    .tracking(1.6)
+                    .foregroundStyle(.white)
+                Spacer(minLength: 0)
+            }
+
+            Text("Aplica el parche y abre el juego con el 40% activado.")
+                .font(.system(size: 10))
+                .foregroundStyle(VeeexTheme.textSecondary)
+
+            Button {
+                VeeexLauncher.openFreeFire()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 12))
+                    Text("ABRIR FREE FIRE")
+                        .font(.system(size: 13, weight: .bold))
+                        .tracking(1.5)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+                .background(VeeexTheme.accent.opacity(0.16))
+                .foregroundStyle(VeeexTheme.accent)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(VeeexTheme.accent.opacity(0.6), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(busy)
+        }
+        .padding(14)
+        .background(
+            LinearGradient(
+                colors: [VeeexTheme.accent.opacity(0.20), VeeexTheme.surface],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(VeeexTheme.accent.opacity(0.45), lineWidth: 1)
+        )
+        .shadow(color: VeeexTheme.accent.opacity(0.28), radius: 16)
     }
 
     private var doneBadge: some View {
@@ -974,7 +1069,11 @@ struct VeeexMenuView: View {
         Toggle(isOn: Binding(
             get: { aim == option },
             set: { isOn in
-                aimRaw = isOn ? option.rawValue : ""
+                if isOn {
+                    aimRaw = option.rawValue
+                } else if aim == option {
+                    aimRaw = ""
+                }
                 UISelectionFeedbackGenerator().selectionChanged()
             }
         )) {
@@ -1001,7 +1100,11 @@ struct VeeexMenuView: View {
         Toggle(isOn: Binding(
             get: { magic == option },
             set: { isOn in
-                magicRaw = isOn ? option.rawValue : ""
+                if isOn {
+                    magicRaw = option.rawValue
+                } else if magic == option {
+                    magicRaw = ""
+                }
                 UISelectionFeedbackGenerator().selectionChanged()
             }
         )) {
@@ -1024,19 +1127,26 @@ struct VeeexMenuView: View {
         .padding(.vertical, 5)
     }
 
-    private func holoRow(_ title: String, isOn: Binding<Bool>) -> some View {
+    private func holoRow(_ option: VeeexHolo, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
-            Text(title)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(VeeexTheme.silver)
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(option.rawValue.contains("rojo") ? VeeexTheme.holoRojo : VeeexTheme.holoNegro)
+                    .frame(width: 7, height: 7)
+                Text(option.label)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(VeeexTheme.silver)
+            }
         }
-        .tint(VeeexTheme.accent)
+        .tint(option.rawValue.contains("rojo") ? VeeexTheme.holoRojo : VeeexTheme.accent)
         .padding(.vertical, 5)
     }
 
-    private var actions: some View {
+    private func actions(scrollTop: @escaping () -> Void) -> some View {
         VStack(spacing: 10) {
-            Button(action: runApply) {
+            Button {
+                runApply(scrollTop: scrollTop)
+            } label: {
                 HStack(spacing: 8) {
                     if busy { ProgressView().tint(.white) }
                     Text("APLICAR")
@@ -1072,49 +1182,31 @@ struct VeeexMenuView: View {
             }
             .buttonStyle(.plain)
             .disabled(busy || !applied)
-
-            Button {
-                VeeexLauncher.openFreeFire()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 12))
-                    Text("ABRIR FREE FIRE")
-                        .font(.system(size: 13, weight: .bold))
-                        .tracking(1.5)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 13)
-                .background(VeeexTheme.surface)
-                .foregroundStyle(VeeexTheme.accent)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(VeeexTheme.accent.opacity(0.55), lineWidth: 1)
-                )
-            }
-            .buttonStyle(.plain)
-            .disabled(busy)
         }
     }
 
-    private func runApply() {
+    private func runApply(scrollTop: @escaping () -> Void) {
         let aimValue = aim
         let magicValue = magic
         let holoValue = holos
-        run("Aplicando…", voice: "voz_activado") {
+        run("Aplicando…", voice: "voz_activado", scrollTop: scrollTop) {
             try VeeexRunner.apply(aim: aimValue, magic: magicValue, holos: holoValue)
         }
     }
 
     private func runRestore() {
-        run("Desactivando…", voice: "voz_desactivado") {
+        run("Desactivando…", voice: "voz_desactivado", scrollTop: nil) {
             guard let receipt = VeeexRunner.activeReceipt() else { return }
             try VeeexRunner.restore(receipt)
         }
     }
 
-    private func run(_ label: String, voice: String, _ work: @escaping () throws -> Void) {
+    private func run(
+        _ label: String,
+        voice: String,
+        scrollTop: (() -> Void)?,
+        _ work: @escaping () throws -> Void
+    ) {
         busy = true
         errorText = nil
         status = label
@@ -1134,9 +1226,10 @@ struct VeeexMenuView: View {
                 VeeexSound.play(voice, fallback: false)
                 try? await Task.sleep(nanoseconds: 2_200_000_000)
                 await MainActor.run {
-                    withAnimation(.easeOut(duration: 0.25)) {
+                    withAnimation(.easeOut(duration: 0.3)) {
                         showDone = false
                     }
+                    scrollTop?()
                 }
             } catch {
                 await MainActor.run {
