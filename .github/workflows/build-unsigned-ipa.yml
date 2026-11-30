@@ -23,6 +23,8 @@ jobs:
             sips -z 1024 1024 "$ICON" --out "$ICON" >/dev/null
             sips -s format png "$ICON" --out "$ICON" >/dev/null
             echo "icono normalizado: $ICON"
+          else
+            echo "::warning::no se encontro icono en AppIcon.appiconset"
           fi
 
       - name: Show Xcode and scheme
@@ -35,11 +37,22 @@ jobs:
 
       - name: Build
         run: |
+          set -o pipefail
           xcodebuild -project ThreeOneOSSix.xcodeproj -scheme 3106 \
             -configuration Release -sdk iphoneos \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build
+            build 2>&1 | tee build.log
+
+      - name: Mostrar errores del build
+        if: failure()
+        run: |
+          echo "===== LINEAS DE ERROR ====="
+          grep -nE "error:|fatal error:|failed with a nonzero exit code" build.log \
+            | head -60 \
+            | while IFS= read -r line; do echo "::error::$line"; done
+          echo "===== ULTIMAS 80 LINEAS DEL LOG ====="
+          tail -80 build.log
 
       - name: Package unsigned IPA
         run: |
@@ -58,10 +71,6 @@ jobs:
           echo "IPA_VERSION=${VERSION}" >> "$GITHUB_ENV"
           echo "IPA_BUILD=${BUILD}" >> "$GITHUB_ENV"
 
-      # Release-gate sentinel (issue #3): derive a >=16 byte string literal
-      # from the current source instead of maintaining a hardcoded constant.
-      # Swift -O inlines shorter interpolation fragments, so short probes are
-      # not reliable. Asserts the artifact was built from this source tree.
       - name: Verify artifact matches source
         run: |
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/3106.app"
