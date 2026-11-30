@@ -144,6 +144,38 @@ enum VeeexHWID {
     }
 }
 
+// MARK: - Estado remoto
+
+enum VeeexState {
+    private static let base = "https://raw.githubusercontent.com/lyvstoremx/VEEX-0.1/main/estado.json"
+
+    struct Info {
+        let maintenance: Bool
+        let message: String
+    }
+
+    static func fetch() async -> Info? {
+        guard let url = URL(string: base + "?t=\(Int(Date().timeIntervalSince1970))") else {
+            return nil
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                return nil
+            }
+            let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            let flag = (body["mantenimiento"] as? Bool) ?? false
+            let message = (body["mensaje"] as? String) ?? ""
+            return Info(maintenance: flag, message: message)
+        } catch {
+            return nil
+        }
+    }
+}
+
 // MARK: - Servidor
 
 enum VeeexAuth {
@@ -224,7 +256,7 @@ enum VeeexSupport {
 // MARK: - Keys
 
 enum VeeexKey {
-    static let master = "LEVIADMIN"
+    static let master = "LEVIADMIN2004"
     private static let veeexPattern = #"^VEEX-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$"#
     private static let legacyPattern = #"^NANO-[A-Z0-9]{4}-[A-Z0-9]{4}$"#
 
@@ -239,9 +271,13 @@ enum VeeexKey {
         return value.range(of: legacyPattern, options: .regularExpression) != nil
     }
 
+    static func isMaster(_ key: String) -> Bool {
+        normalize(key) == master
+    }
+
     static func isActive(_ key: String, expiry: Double) -> Bool {
         guard isValidFormat(key) else { return false }
-        if normalize(key) == master { return true }
+        if isMaster(key) { return true }
         return expiry > Date().timeIntervalSince1970
     }
 
@@ -702,6 +738,100 @@ struct VeeexUnsupportedView: View {
     }
 }
 
+struct VeeexMaintenanceView: View {
+    let message: String
+    let isAdmin: Bool
+    var onRetry: () -> Void
+    var onAdmin: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 22) {
+                Spacer(minLength: 44)
+                VeeexLogo()
+
+                VStack(spacing: 10) {
+                    Image(systemName: "wrench.and.screwdriver.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(VeeexTheme.silver)
+                        .shadow(color: .white.opacity(0.5), radius: 16)
+                    Text("MANTENIMIENTO")
+                        .font(.system(size: 17, weight: .black))
+                        .tracking(2)
+                        .foregroundStyle(VeeexTheme.chrome)
+                    Text(message)
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(VeeexTheme.textSecondary)
+                        .padding(.horizontal, 6)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+                .background(VeeexTheme.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(Color.white.opacity(0.35), lineWidth: 1)
+                )
+
+                Button {
+                    if let url = URL(string: "https://t.me/levibrouhs") {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "megaphone.fill")
+                            .font(.system(size: 12))
+                        Text("IR AL CANAL")
+                            .font(.system(size: 13, weight: .bold))
+                            .tracking(1.5)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(VeeexTheme.surface)
+                    .foregroundStyle(VeeexTheme.silver)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Color.white.opacity(0.5), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onRetry) {
+                    Text("REINTENTAR")
+                        .font(.system(size: 12, weight: .bold))
+                        .tracking(1.6)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Color.white.opacity(0.05))
+                        .foregroundStyle(VeeexTheme.textSecondary)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+
+                if isAdmin {
+                    Button(action: onAdmin) {
+                        Text("ENTRAR COMO ADMIN")
+                            .font(.system(size: 12, weight: .black))
+                            .tracking(1.6)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(VeeexTheme.chrome)
+                            .foregroundStyle(.black)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .shadow(color: .white.opacity(0.3), radius: 14)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer(minLength: 20)
+            }
+            .padding(22)
+        }
+    }
+}
+
 // MARK: - Raíz
 
 struct VeeexRootView: View {
@@ -709,9 +839,16 @@ struct VeeexRootView: View {
     @AppStorage("veeex.expiry") private var expiryStamp = 0.0
     @State private var showKeyScreen = false
     @State private var showSplash = true
+    @State private var maintenance: String?
+    @State private var adminBypass = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private var isActive: Bool {
         VeeexKey.isActive(storedKey, expiry: expiryStamp)
+    }
+
+    private var isAdmin: Bool {
+        VeeexKey.isMaster(storedKey)
     }
 
     var body: some View {
@@ -723,6 +860,13 @@ struct VeeexRootView: View {
                     .transition(.opacity)
             } else if !VeeexSupport.isSupported {
                 VeeexUnsupportedView()
+            } else if let maintenance, !(isAdmin && adminBypass) {
+                VeeexMaintenanceView(
+                    message: maintenance,
+                    isAdmin: isAdmin,
+                    onRetry: { Task { await checkState() } },
+                    onAdmin: { adminBypass = true }
+                )
             } else if isActive && !showKeyScreen {
                 VeeexMenuView(
                     onSettings: { showKeyScreen = true },
@@ -741,13 +885,32 @@ struct VeeexRootView: View {
         .tint(VeeexTheme.accent)
         .preferredColorScheme(.dark)
         .task { await boot() }
+        .onChange(of: scenePhase) { phase in
+            guard phase == .active, !showSplash else { return }
+            Task { await checkState() }
+        }
     }
 
     private func boot() async {
         VeeexSound.play("voz_bienvenida", fallback: false)
-        try? await Task.sleep(nanoseconds: 2_600_000_000)
+        let info = await VeeexState.fetch()
+        try? await Task.sleep(nanoseconds: 2_200_000_000)
         withAnimation(.easeInOut(duration: 0.35)) { showSplash = false }
+        if let info, info.maintenance {
+            maintenance = info.message.isEmpty
+                ? "Estamos actualizando VEEX. Vuelve en un rato."
+                : info.message
+        }
         await revalidate()
+    }
+
+    private func checkState() async {
+        guard let info = await VeeexState.fetch() else { return }
+        await MainActor.run {
+            maintenance = info.maintenance
+                ? (info.message.isEmpty ? "Estamos actualizando VEEX. Vuelve en un rato." : info.message)
+                : nil
+        }
     }
 
     private func revalidate() async {
@@ -780,6 +943,7 @@ struct VeeexRootView: View {
 
     private func signOut() {
         delete()
+        adminBypass = false
         showKeyScreen = true
     }
 }
@@ -1185,7 +1349,7 @@ struct VeeexMenuView: View {
     private var statusBar: some View {
         HStack(spacing: 7) {
             Circle()
-                .fill(syncing ? Color.white : (applied ? Color.white : VeeexTheme.edge))
+                .fill(syncing || applied ? Color.white : VeeexTheme.edge)
                 .frame(width: 7, height: 7)
                 .shadow(color: .white.opacity(syncing || applied ? 0.9 : 0.35), radius: 6)
             Text(syncing ? "APLICANDO…" : (applied ? "ACTIVADO" : "ORIGINALES"))
