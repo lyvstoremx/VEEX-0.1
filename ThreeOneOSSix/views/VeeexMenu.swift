@@ -961,22 +961,14 @@ struct VeeexMenuView: View {
     }
 
     private var metodoHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(VeeexTheme.chrome)
-                Text("USAR MÉTODO 40%")
-                    .font(.system(size: 16, weight: .black))
-                    .tracking(1.6)
-                    .foregroundStyle(VeeexTheme.chrome)
-                    .shadow(color: .white.opacity(0.5), radius: 8)
-                Spacer(minLength: 0)
-            }
-
-            Text("Aplica el parche y abre el juego con el 40% activado.")
-                .font(.system(size: 10))
-                .foregroundStyle(VeeexTheme.textSecondary)
+        VStack(spacing: 13) {
+            Text("USAR MÉTODO 40%")
+                .font(.system(size: 21, weight: .black))
+                .tracking(2.2)
+                .foregroundStyle(VeeexTheme.chrome)
+                .shadow(color: .white.opacity(0.55), radius: 10)
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
 
             Button {
                 VeeexLauncher.openFreeFire()
@@ -1001,7 +993,7 @@ struct VeeexMenuView: View {
             .buttonStyle(.plain)
             .disabled(busy)
         }
-        .padding(14)
+        .padding(16)
         .background(
             LinearGradient(
                 colors: [Color(white: 0.20), VeeexTheme.surface],
