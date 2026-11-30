@@ -1138,7 +1138,7 @@ struct VeeexMenuView: View {
                     busy = false
                     status = nil
                     errorText = error.localizedDescription
-                } 
+                }
             }
         }
     }
