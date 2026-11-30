@@ -740,13 +740,13 @@ struct VeeexUnsupportedView: View {
 
 struct VeeexMaintenanceView: View {
     let message: String
-    let isAdmin: Bool
+    let canEnterKey: Bool
     var onRetry: () -> Void
-    var onAdmin: () -> Void
+    var onKey: () -> Void
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 22) {
+            VStack(spacing: 20) {
                 Spacer(minLength: 44)
                 VeeexLogo()
 
@@ -798,21 +798,9 @@ struct VeeexMaintenanceView: View {
                 }
                 .buttonStyle(.plain)
 
-                Button(action: onRetry) {
-                    Text("REINTENTAR")
-                        .font(.system(size: 12, weight: .bold))
-                        .tracking(1.6)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .background(Color.white.opacity(0.05))
-                        .foregroundStyle(VeeexTheme.textSecondary)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-                .buttonStyle(.plain)
-
-                if isAdmin {
-                    Button(action: onAdmin) {
-                        Text("ENTRAR COMO ADMIN")
+                if canEnterKey {
+                    Button(action: onKey) {
+                        Text("PONER KEY")
                             .font(.system(size: 12, weight: .black))
                             .tracking(1.6)
                             .frame(maxWidth: .infinity)
@@ -824,6 +812,18 @@ struct VeeexMaintenanceView: View {
                     }
                     .buttonStyle(.plain)
                 }
+
+                Button(action: onRetry) {
+                    Text("REINTENTAR")
+                        .font(.system(size: 12, weight: .bold))
+                        .tracking(1.6)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Color.white.opacity(0.05))
+                        .foregroundStyle(VeeexTheme.textSecondary)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
 
                 Spacer(minLength: 20)
             }
@@ -840,7 +840,6 @@ struct VeeexRootView: View {
     @State private var showKeyScreen = false
     @State private var showSplash = true
     @State private var maintenance: String?
-    @State private var adminBypass = false
     @Environment(\.scenePhase) private var scenePhase
 
     private var isActive: Bool {
@@ -860,12 +859,12 @@ struct VeeexRootView: View {
                     .transition(.opacity)
             } else if !VeeexSupport.isSupported {
                 VeeexUnsupportedView()
-            } else if let maintenance, !(isAdmin && adminBypass) {
+            } else if let maintenance, !isAdmin, !showKeyScreen {
                 VeeexMaintenanceView(
                     message: maintenance,
-                    isAdmin: isAdmin,
+                    canEnterKey: storedKey.isEmpty,
                     onRetry: { Task { await checkState() } },
-                    onAdmin: { adminBypass = true }
+                    onKey: { showKeyScreen = true }
                 )
             } else if isActive && !showKeyScreen {
                 VeeexMenuView(
@@ -943,7 +942,6 @@ struct VeeexRootView: View {
 
     private func signOut() {
         delete()
-        adminBypass = false
         showKeyScreen = true
     }
 }
