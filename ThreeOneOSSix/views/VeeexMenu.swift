@@ -22,6 +22,7 @@ enum VeeexTheme {
     static let silver = Color(white: 0.82)
     static let textSecondary = Color(white: 0.52)
     static let good = Color(white: 0.96)
+    static let soportado = Color(red: 0.22, green: 0.85, blue: 0.48)
     static let bad = Color(red: 1.0, green: 0.30, blue: 0.30)
     static let holoRojo = Color(red: 0.92, green: 0.20, blue: 0.20)
     static let holoNegro = Color(white: 0.96)
@@ -371,6 +372,13 @@ enum VeeexComposer {
     static let packagePassword = "9"
     static let projectID = UUID(uuidString: "5A9C41E7-2D63-4F10-9B84-7C1E2A3D4F60")!
     static let folder = "Patches"
+    private static var prewarmed = false
+
+    static var allPackageNames: [String] {
+        VeeexAim.allCases.map(\.packageName)
+            + VeeexMagic.allCases.map(\.packageName)
+            + VeeexHolo.allCases.map(\.packageName)
+    }
 
     static func packageURL(_ name: String) throws -> URL {
         guard let url = Bundle.main.url(
@@ -381,6 +389,20 @@ enum VeeexComposer {
             throw VeeexError.missingPackage(name)
         }
         return url
+    }
+
+    static func prewarm() {
+        guard !prewarmed else { return }
+        prewarmed = true
+        for name in allPackageNames {
+            guard let url = try? packageURL(name),
+                  let data = try? Data(contentsOf: url),
+                  let summary = try? PatchPackageCodec.inspect(data) else { continue }
+            if let cached = try? PatchKeyStore.load(for: summary), cached != nil { continue }
+            guard let unlocked = try? PatchPackageCodec.decode(data, password: packagePassword)
+            else { continue }
+            try? PatchKeyStore.store(unlocked.contentKey, for: summary)
+        }
     }
 
     static func build(aim: VeeexAim?, magic: VeeexMagic?, holos: Set<VeeexHolo>) throws -> PatchProject {
@@ -576,6 +598,36 @@ struct VeeexOpenButton: View {
     }
 }
 
+struct VeeexSupportBadge: View {
+    let supported: Bool
+    let detail: String
+
+    var body: some View {
+        let tint = supported ? VeeexTheme.soportado : VeeexTheme.bad
+        return HStack(spacing: 7) {
+            Image(systemName: supported ? "checkmark.seal.fill" : "xmark.seal.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(tint)
+            Text(supported ? "iOS SOPORTADO" : "iOS NO SOPORTADO")
+                .font(.system(size: 10, weight: .black))
+                .tracking(1.3)
+                .foregroundStyle(tint)
+            Spacer(minLength: 6)
+            Text(detail)
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(VeeexTheme.textSecondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(VeeexTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(tint.opacity(0.4), lineWidth: 1)
+        )
+    }
+}
+
 struct VeeexSection<Content: View>: View {
     let title: String
     let subtitle: String?
@@ -666,30 +718,9 @@ struct VeeexSplashView: View {
 
                 Spacer()
 
-                HStack(spacing: 10) {
-                    Image(systemName: VeeexSupport.isSupported ? "checkmark.seal.fill" : "xmark.seal.fill")
-                        .font(.system(size: 18))
-                        .foregroundStyle(VeeexSupport.isSupported ? VeeexTheme.good : VeeexTheme.bad)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(VeeexSupport.isSupported ? "iOS SOPORTADO" : "iOS NO SOPORTADO")
-                            .font(.system(size: 11, weight: .black))
-                            .tracking(1.2)
-                            .foregroundStyle(VeeexSupport.isSupported ? VeeexTheme.silver : VeeexTheme.bad)
-                        Text("\(VeeexSupport.currentText) · \(VeeexSupport.rangeText)")
-                            .font(.system(size: 9))
-                            .foregroundStyle(VeeexTheme.textSecondary)
-                    }
-                    Spacer()
-                }
-                .padding(12)
-                .background(VeeexTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(
-                            (VeeexSupport.isSupported ? VeeexTheme.edge : VeeexTheme.bad).opacity(0.35),
-                            lineWidth: 1
-                        )
+                VeeexSupportBadge(
+                    supported: VeeexSupport.isSupported,
+                    detail: "\(VeeexSupport.currentText) · \(VeeexSupport.rangeText)"
                 )
                 .padding(.bottom, 26)
             }
@@ -706,7 +737,7 @@ struct VeeexUnsupportedView: View {
                 Spacer(minLength: 50)
                 VeeexLogo()
 
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
                     Image(systemName: "xmark.seal.fill")
                         .font(.system(size: 44))
                         .foregroundStyle(VeeexTheme.bad)
@@ -893,6 +924,9 @@ struct VeeexRootView: View {
     private func boot() async {
         VeeexSound.play("voz_bienvenida", fallback: false)
         let info = await VeeexState.fetch()
+        if VeeexSupport.isSupported {
+            Task.detached(priority: .utility) { VeeexComposer.prewarm() }
+        }
         try? await Task.sleep(nanoseconds: 2_200_000_000)
         withAnimation(.easeInOut(duration: 0.35)) { showSplash = false }
         if let info, info.maintenance {
@@ -962,9 +996,14 @@ struct VeeexKeyView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                Spacer(minLength: 30)
+            VStack(spacing: 18) {
+                Spacer(minLength: 26)
                 VeeexLogo()
+
+                VeeexSupportBadge(
+                    supported: VeeexSupport.isSupported,
+                    detail: VeeexSupport.currentText
+                )
 
                 if hasStored {
                     savedPanel
@@ -1558,12 +1597,6 @@ struct VeeexSettingsView: View {
 
                     row(icon: "checkmark.seal.fill", title: "SOPORTADO") {
                         Text(VeeexSupport.rangeText)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(VeeexTheme.silver)
-                    }
-
-                    row(icon: "hammer.fill", title: "PARCHES") {
-                        Text("\(VeeexAim.allCases.count + VeeexMagic.allCases.count + VeeexHolo.allCases.count)")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(VeeexTheme.silver)
                     }
