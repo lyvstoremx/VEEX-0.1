@@ -18,14 +18,11 @@ jobs:
 
       - name: Normalize app icon
         run: |
-          ICON=$(find ThreeOneOSSix/Assets.xcassets/AppIcon.appiconset -name '*.png' | head -1)
-          if [ -n "$ICON" ]; then
+          find ThreeOneOSSix/Assets.xcassets/AppIcon.appiconset -name '*.png' | while IFS= read -r ICON; do
             sips -z 1024 1024 "$ICON" --out "$ICON" >/dev/null
             sips -s format png "$ICON" --out "$ICON" >/dev/null
             echo "icono normalizado: $ICON"
-          else
-            echo "::warning::no se encontro icono en AppIcon.appiconset"
-          fi
+          done
 
       - name: Show Xcode and scheme
         run: |
