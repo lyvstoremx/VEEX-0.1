@@ -76,6 +76,7 @@ enum VeeexSound {
 
 enum VeeexLauncher {
     static let freeFireBundleID = "com.dts.freefireth"
+    static let botURL = "https://t.me/brouhsresellers_bot"
 
     @discardableResult
     static func openFreeFire() -> Bool {
@@ -85,6 +86,12 @@ enum VeeexLauncher {
             return true
         }
         return false
+    }
+
+    static func openBot() {
+        if let url = URL(string: botURL) {
+            UIApplication.shared.open(url)
+        }
     }
 
     private static func openWithWorkspace(bundleID: String) -> Bool {
@@ -148,7 +155,8 @@ enum VeeexHWID {
 // MARK: - Estado remoto
 
 enum VeeexState {
-    private static let base = "https://raw.githubusercontent.com/lyvstoremx/VEEX-0.1/main/estado.json"
+    static let base = "https://veeex-keys.lyvstoremxweb.workers.dev/state"
+    static let defaultMessage = "Estamos actualizando VEEX. Vuelve en un rato."
 
     struct Info {
         let maintenance: Bool
@@ -168,8 +176,8 @@ enum VeeexState {
                 return nil
             }
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-            let flag = (body["mantenimiento"] as? Bool) ?? false
-            let message = (body["mensaje"] as? String) ?? ""
+            let flag = (body["maintenance"] as? Bool) ?? false
+            let message = (body["message"] as? String) ?? ""
             return Info(maintenance: flag, message: message)
         } catch {
             return nil
@@ -177,68 +185,11 @@ enum VeeexState {
     }
 }
 
-// MARK: - Admin
-
-enum VeeexAdmin {
-    private static let api = "https://api.github.com/repos/lyvstoremx/VEEX-0.1/contents/estado.json"
-    private static let tokenKey = "veeex.token"
-    static let defaultMessage = "Estamos actualizando VEEX. Vuelve en un rato."
-
-    static var token: String {
-        get { UserDefaults.standard.string(forKey: tokenKey) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: tokenKey) }
-    }
-
-    static var hasToken: Bool { !token.isEmpty }
-
-    static func setMaintenance(_ enabled: Bool) async throws {
-        guard let url = URL(string: api) else { throw VeeexError.adminFailed }
-        let auth = token
-        guard !auth.isEmpty else { throw VeeexError.adminFailed }
-
-        var get = URLRequest(url: url)
-        get.setValue("Bearer \(auth)", forHTTPHeaderField: "authorization")
-        get.setValue("application/vnd.github+json", forHTTPHeaderField: "accept")
-        let (data, response) = try await URLSession.shared.data(for: get)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let sha = body["sha"] as? String else {
-            throw VeeexError.adminFailed
-        }
-
-        let json: [String: Any] = ["mantenimiento": enabled, "mensaje": defaultMessage]
-        let content = (try? JSONSerialization.data(
-            withJSONObject: json,
-            options: [.prettyPrinted, .sortedKeys]
-        )) ?? Data()
-
-        let payload: [String: Any] = [
-            "message": enabled ? "Pausar VEEX" : "Reanudar VEEX",
-            "content": content.base64EncodedString(),
-            "sha": sha,
-            "branch": "main"
-        ]
-
-        var put = URLRequest(url: url)
-        put.httpMethod = "PUT"
-        put.setValue("Bearer \(auth)", forHTTPHeaderField: "authorization")
-        put.setValue("application/vnd.github+json", forHTTPHeaderField: "accept")
-        put.setValue("application/json", forHTTPHeaderField: "content-type")
-        put.httpBody = try JSONSerialization.data(withJSONObject: payload)
-
-        let (_, putResponse) = try await URLSession.shared.data(for: put)
-        guard let putHTTP = putResponse as? HTTPURLResponse,
-              (200...299).contains(putHTTP.statusCode) else {
-            throw VeeexError.adminFailed
-        }
-    }
-}
-
 // MARK: - Servidor
 
 enum VeeexAuth {
-    static let endpoint = URL(string: "https://nanofire-keys.lyvstoremxweb.workers.dev/validate")!
-    static let appSecret = "NANO-8471-KQ2M"
+    static let endpoint = URL(string: "https://veeex-keys.lyvstoremxweb.workers.dev/validate")!
+    static let appSecret = "VEEX-APP-4K9T"
 
     struct Outcome {
         let ok: Bool
@@ -315,8 +266,7 @@ enum VeeexSupport {
 
 enum VeeexKey {
     static let master = "LEVIADMIN2004"
-    private static let veeexPattern = #"^VEEX-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$"#
-    private static let legacyPattern = #"^NANO-[A-Z0-9]{4}-[A-Z0-9]{4}$"#
+    private static let pattern = #"^VEEX-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$"#
 
     static func normalize(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -325,8 +275,7 @@ enum VeeexKey {
     static func isValidFormat(_ key: String) -> Bool {
         let value = normalize(key)
         if value == master { return true }
-        if value.range(of: veeexPattern, options: .regularExpression) != nil { return true }
-        return value.range(of: legacyPattern, options: .regularExpression) != nil
+        return value.range(of: pattern, options: .regularExpression) != nil
     }
 
     static func isMaster(_ key: String) -> Bool {
@@ -412,7 +361,6 @@ enum VeeexHolo: String, CaseIterable, Identifiable, Hashable {
 enum VeeexError: LocalizedError {
     case missingPackage(String)
     case nothingSelected
-    case adminFailed
 
     var errorDescription: String? {
         switch self {
@@ -420,8 +368,6 @@ enum VeeexError: LocalizedError {
             return "Falta el parche \(name) dentro de la app."
         case .nothingSelected:
             return "Selecciona al menos una opción."
-        case .adminFailed:
-            return "No se pudo cambiar el estado. Revisa el token."
         }
     }
 }
@@ -977,7 +923,10 @@ struct VeeexRootView: View {
         .task { await boot() }
         .onChange(of: scenePhase) { phase in
             guard phase == .active, !showSplash else { return }
-            Task { await checkState() }
+            Task {
+                await checkState()
+                await revalidate()
+            }
         }
     }
 
@@ -990,7 +939,7 @@ struct VeeexRootView: View {
         try? await Task.sleep(nanoseconds: 2_200_000_000)
         withAnimation(.easeInOut(duration: 0.35)) { showSplash = false }
         if let info, info.maintenance {
-            maintenance = info.message.isEmpty ? VeeexAdmin.defaultMessage : info.message
+            maintenance = info.message.isEmpty ? VeeexState.defaultMessage : info.message
         }
         await revalidate()
     }
@@ -999,7 +948,7 @@ struct VeeexRootView: View {
         guard let info = await VeeexState.fetch() else { return }
         await MainActor.run {
             maintenance = info.maintenance
-                ? (info.message.isEmpty ? VeeexAdmin.defaultMessage : info.message)
+                ? (info.message.isEmpty ? VeeexState.defaultMessage : info.message)
                 : nil
         }
     }
@@ -1632,13 +1581,6 @@ struct VeeexSettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var paused = false
-    @State private var adminBusy = false
-    @State private var adminError: String?
-    @State private var tokenInput = ""
-    @State private var hasToken = VeeexAdmin.hasToken
-    @State private var editingToken = false
-
-    private var isAdmin: Bool { VeeexKey.isMaster(storedKey) }
 
     var body: some View {
         NavigationStack {
@@ -1668,9 +1610,33 @@ struct VeeexSettingsView: View {
                             .foregroundStyle(VeeexTheme.silver)
                     }
 
-                    if isAdmin {
-                        adminSection
+                    row(icon: paused ? "pause.circle.fill" : "play.circle.fill", title: "APP") {
+                        Text(paused ? "PAUSADA" : "ABIERTA")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(paused ? VeeexTheme.bad : VeeexTheme.soportado)
                     }
+
+                    Button {
+                        VeeexLauncher.openBot()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "paperplane.fill")
+                                .font(.system(size: 12))
+                            Text("BOT DE KEYS")
+                                .font(.system(size: 12, weight: .bold))
+                                .tracking(1.4)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(VeeexTheme.surface)
+                        .foregroundStyle(VeeexTheme.silver)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color.white.opacity(0.45), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
 
                     Button {
                         onSignOut()
@@ -1689,7 +1655,7 @@ struct VeeexSettingsView: View {
                             )
                     }
                     .buttonStyle(.plain)
-                    .padding(.top, 6)
+                    .padding(.top, 2)
 
                     VeeexContacts()
                         .padding(.top, 6)
@@ -1715,119 +1681,6 @@ struct VeeexSettingsView: View {
                 paused = info.maintenance
             }
         }
-    }
-
-    private var adminSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("ADMIN")
-                .font(.system(size: 10, weight: .bold))
-                .tracking(1.4)
-                .foregroundStyle(VeeexTheme.textSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: 10) {
-                Image(systemName: paused ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(paused ? VeeexTheme.bad : VeeexTheme.soportado)
-                Text(paused ? "APP PAUSADA" : "APP ABIERTA")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(VeeexTheme.silver)
-                Spacer()
-                if adminBusy {
-                    ProgressView().tint(.white).scaleEffect(0.8)
-                }
-                Toggle("", isOn: Binding(
-                    get: { paused },
-                    set: { toggleMaintenance($0) }
-                ))
-                .labelsHidden()
-                .tint(VeeexTheme.soportado)
-                .disabled(adminBusy || !hasToken)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(VeeexTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(VeeexTheme.edge.opacity(0.22), lineWidth: 1)
-            )
-
-            if !hasToken || editingToken {
-                SecureField("github_pat_…", text: $tokenInput)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(VeeexTheme.silver)
-                    .padding(12)
-                    .background(VeeexTheme.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(VeeexTheme.edge.opacity(0.4), lineWidth: 1)
-                    )
-
-                Button(action: saveToken) {
-                    Text("GUARDAR TOKEN")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(1.2)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(Color.white.opacity(0.08))
-                        .foregroundStyle(VeeexTheme.silver)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
-                .disabled(tokenInput.trimmingCharacters(in: .whitespaces).isEmpty)
-            } else {
-                Button {
-                    editingToken = true
-                    tokenInput = ""
-                } label: {
-                    Text("CAMBIAR TOKEN")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(VeeexTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
-            }
-
-            if let adminError {
-                Text(adminError)
-                    .font(.system(size: 10))
-                    .foregroundStyle(VeeexTheme.bad)
-            }
-        }
-    }
-
-    private func toggleMaintenance(_ on: Bool) {
-        guard hasToken else { return }
-        adminBusy = true
-        adminError = nil
-        Task {
-            do {
-                try await VeeexAdmin.setMaintenance(on)
-                await MainActor.run {
-                    paused = on
-                    adminBusy = false
-                }
-            } catch {
-                await MainActor.run {
-                    adminBusy = false
-                    adminError = "No se pudo cambiar. Revisa el token."
-                }
-            }
-        }
-    }
-
-    private func saveToken() {
-        let value = tokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
-        VeeexAdmin.token = value
-        hasToken = true
-        editingToken = false
-        tokenInput = ""
-        adminError = nil
     }
 
     private func row<Content: View>(
