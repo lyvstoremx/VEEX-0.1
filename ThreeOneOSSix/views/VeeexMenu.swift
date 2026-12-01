@@ -76,7 +76,7 @@ enum VeeexSound {
 
 enum VeeexLauncher {
     static let freeFireBundleID = "com.dts.freefireth"
-    static let botURL = "https://t.me/brouhsresellers_bot"
+    static let botURL = "https://t.me/Brouhsresellers_bot"
 
     @discardableResult
     static func openFreeFire() -> Bool {
@@ -1617,28 +1617,6 @@ struct VeeexSettingsView: View {
                     }
 
                     Button {
-                        VeeexLauncher.openBot()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "paperplane.fill")
-                                .font(.system(size: 12))
-                            Text("BOT DE KEYS")
-                                .font(.system(size: 12, weight: .bold))
-                                .tracking(1.4)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .background(VeeexTheme.surface)
-                        .foregroundStyle(VeeexTheme.silver)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Color.white.opacity(0.45), lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
                         onSignOut()
                     } label: {
                         Text("CERRAR SESIÓN")
@@ -1655,7 +1633,7 @@ struct VeeexSettingsView: View {
                             )
                     }
                     .buttonStyle(.plain)
-                    .padding(.top, 2)
+                    .padding(.top, 6)
 
                     VeeexContacts()
                         .padding(.top, 6)
