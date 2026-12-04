@@ -51,33 +51,40 @@ struct VeeexBackdrop: View {
     }
 
     var body: some View {
-        ZStack {
-            VeeexTheme.background
+        GeometryReader { geo in
+            ZStack {
+                VeeexTheme.background
 
-            if hasVideo {
-                VeeexVideoBackdrop()
-            } else {
-                Image("veeex_bg")
-                    .resizable()
-                    .scaledToFill()
+                Group {
+                    if hasVideo {
+                        VeeexVideoBackdrop()
+                    } else {
+                        Image("veeex_bg")
+                            .resizable()
+                            .scaledToFill()
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.74),
+                        Color.black.opacity(0.52),
+                        Color.black.opacity(0.88)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                RadialGradient(
+                    colors: [.clear, Color.black.opacity(0.70)],
+                    center: .center,
+                    startRadius: 70,
+                    endRadius: 400
+                )
             }
-
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.74),
-                    Color.black.opacity(0.52),
-                    Color.black.opacity(0.88)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            RadialGradient(
-                colors: [.clear, Color.black.opacity(0.70)],
-                center: .center,
-                startRadius: 70,
-                endRadius: 400
-            )
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
