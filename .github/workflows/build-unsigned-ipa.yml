@@ -56,15 +56,15 @@ jobs:
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/3106.app"
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName VEEX 0.1" "$APP/Info.plist" \
-            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string VEEX 0.1" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName VEEX 0.2" "$APP/Info.plist" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string VEEX 0.2" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleName VEEX" "$APP/Info.plist" \
             || /usr/libexec/PlistBuddy -c "Add :CFBundleName string VEEX" "$APP/Info.plist"
           mkdir Payload
           cp -R "$APP" Payload/
-          zip -qry "VEEXIPA-${VERSION}-unsigned.ipa" Payload
-          shasum -a 256 "VEEXIPA-${VERSION}-unsigned.ipa"
-          echo "IPA=VEEXIPA-${VERSION}-unsigned.ipa" >> "$GITHUB_ENV"
+          zip -qry "VEEX-unsigned.ipa" Payload
+          shasum -a 256 "VEEX-unsigned.ipa"
+          echo "IPA=VEEX-unsigned.ipa" >> "$GITHUB_ENV"
           echo "IPA_VERSION=${VERSION}" >> "$GITHUB_ENV"
           echo "IPA_BUILD=${BUILD}" >> "$GITHUB_ENV"
 
@@ -88,5 +88,5 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VEEXIPA
-          path: "VEEXIPA-*-unsigned.ipa"
+          name: VEEX
+          path: "VEEX-unsigned.ipa"
