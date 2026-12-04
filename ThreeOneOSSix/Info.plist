@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>3106</string>
+	<string>VEEX 0.2</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -40,7 +40,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>3106</string>
+	<string>VEEX</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -66,9 +66,9 @@
 	<key>MinimumOSVersion</key>
 	<string>16.0</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>3106 needs access to documents.</string>
+	<string>VEEX needs access to documents.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>3106 needs access to photos for wallpaper customization.</string>
+	<string>VEEX needs access to photos for wallpaper customization.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
