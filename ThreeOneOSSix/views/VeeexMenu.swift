@@ -2039,6 +2039,16 @@ struct VeeexDiagnosticsView: View {
     @State private var report = ""
     @State private var copied = false
 
+    private func alternateVarSpelling(_ path: String) -> String {
+        if path.hasPrefix("/private/var/") {
+            return String(path.dropFirst("/private".count))
+        }
+        if path.hasPrefix("/var/") {
+            return "/private" + path
+        }
+        return path
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -2113,12 +2123,25 @@ struct VeeexDiagnosticsView: View {
         lines.append("FF MAX: \(maxPath ?? "NO RESUELVE")")
 
         if let path = normal {
-            let writable = await Task.detached(priority: .userInitiated) {
-                let handle = ContainerStore.grantContainerAccess(path)
-                defer { if handle >= 0 { SandboxAccess.release(handle) } }
-                return FileManager.default.isWritableFile(atPath: path)
+            let probe = await Task.detached(priority: .userInitiated) { () -> (Int64, Int64, String) in
+                let canonical = ContainerStore.canonicalLookupPath(path)
+                let alternate = alternateVarSpelling(canonical)
+                let handlePrivate = SandboxAccess.grant(path: canonical)
+                let handleVar = SandboxAccess.grant(path: alternate)
+                var result = "sin concesión"
+                let handle = handlePrivate >= 0 ? handlePrivate : handleVar
+                if handle >= 0 {
+                    let target = (path as NSString).appendingPathComponent(".veeex_write_test")
+                    let created = FileManager.default.createFile(atPath: target, contents: Data("x".utf8))
+                    result = created ? "ok" : "FALLA (errno \(errno))"
+                    try? FileManager.default.removeItem(atPath: target)
+                    SandboxAccess.release(handle)
+                }
+                return (handlePrivate, handleVar, result)
             }.value
-            lines.append("Escritura en contenedor: \(writable ? "ok" : "DENEGADA")")
+            lines.append("Grant /private: \(probe.0)")
+            lines.append("Grant /var: \(probe.1)")
+            lines.append("Escritura real: \(probe.2)")
         }
 
         if let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
