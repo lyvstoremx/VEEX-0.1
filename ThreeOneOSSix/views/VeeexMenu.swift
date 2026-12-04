@@ -258,6 +258,7 @@ enum VeeexState {
     struct Info {
         let maintenance: Bool
         let message: String
+        let minVersion: Int
     }
 
     static func fetch() async -> Info? {
@@ -275,7 +276,8 @@ enum VeeexState {
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
             let flag = (body["maintenance"] as? Bool) ?? false
             let message = (body["message"] as? String) ?? ""
-            return Info(maintenance: flag, message: message)
+            let minVersion = (body["minVersion"] as? NSNumber)?.intValue ?? 0
+            return Info(maintenance: flag, message: message, minVersion: minVersion)
         } catch {
             return nil
         }
@@ -287,8 +289,9 @@ enum VeeexState {
 enum VeeexAuth {
     static let endpoint = URL(string: "https://veeex-keys.lyvstoremxweb.workers.dev/validate")!
     static let adminEndpoint = "https://veeex-keys.lyvstoremxweb.workers.dev/admin"
-    static let appSecret = "VEEX-APP-K3X9"
-    static let appVersion = "2"
+    private static let secretParts = ["VEEX-A", "PP-K3", "X9"]
+    static var appSecret: String { secretParts.joined() }
+    static let appVersion = "3"
 
     struct Outcome {
         let ok: Bool
@@ -363,7 +366,8 @@ enum VeeexSupport {
 // MARK: - Keys
 
 enum VeeexKey {
-    static let master = "LEVIADMIN2004"
+    private static let masterParts = ["LEVIADM", "IN2004"]
+    static var master: String { masterParts.joined() }
     private static let pattern = #"^VEEX-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$"#
 
     static func normalize(_ raw: String) -> String {
@@ -1016,6 +1020,82 @@ struct VeeexMaintenanceView: View {
     }
 }
 
+// MARK: - Versión vieja
+
+struct VeeexOutdatedView: View {
+    var onRetry: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Spacer(minLength: 44)
+                VeeexLogo()
+
+                VStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(VeeexTheme.accent)
+                        .shadow(color: VeeexTheme.accent.opacity(0.8), radius: 20)
+                    Text("ACTUALIZA VEEX")
+                        .font(.system(size: 17, weight: .black))
+                        .tracking(2)
+                        .foregroundStyle(VeeexTheme.chrome)
+                    Text("Esta copia ya no sirve. Baja la última versión del canal y vuelve a instalar.")
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(VeeexTheme.textSecondary)
+                        .padding(.horizontal, 6)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+                .background(VeeexTheme.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(VeeexTheme.accent.opacity(0.55), lineWidth: 1)
+                )
+
+                Button {
+                    if let url = URL(string: "https://t.me/levibrouhs") {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "megaphone.fill")
+                            .font(.system(size: 12))
+                        Text("IR AL CANAL")
+                            .font(.system(size: 13, weight: .bold))
+                            .tracking(1.5)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(VeeexTheme.chrome)
+                    .foregroundStyle(.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .shadow(color: VeeexTheme.accent.opacity(0.6), radius: 18)
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onRetry) {
+                    Text("REINTENTAR")
+                        .font(.system(size: 12, weight: .bold))
+                        .tracking(1.6)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Color.white.opacity(0.05))
+                        .foregroundStyle(VeeexTheme.textSecondary)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 20)
+            }
+            .padding(22)
+        }
+        .background(VeeexBackdrop())
+    }
+}
+
 // MARK: - Raíz
 
 struct VeeexRootView: View {
@@ -1024,6 +1104,7 @@ struct VeeexRootView: View {
     @State private var showKeyScreen = false
     @State private var showSplash = true
     @State private var maintenance: String?
+    @State private var outdated = false
     @State private var game: VeeexGame?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -1035,6 +1116,10 @@ struct VeeexRootView: View {
         VeeexKey.isMaster(storedKey)
     }
 
+    private var appVersionNumber: Int {
+        Int(VeeexAuth.appVersion) ?? 0
+    }
+
     var body: some View {
         ZStack {
             if showSplash {
@@ -1042,6 +1127,8 @@ struct VeeexRootView: View {
                     .transition(.opacity)
             } else if !VeeexSupport.isSupported {
                 VeeexUnsupportedView()
+            } else if outdated && !isAdmin && !showKeyScreen {
+                VeeexOutdatedView(onRetry: { Task { await checkState() } })
             } else if let maintenance, !isAdmin, !showKeyScreen {
                 VeeexMaintenanceView(
                     message: maintenance,
@@ -1094,8 +1181,11 @@ struct VeeexRootView: View {
         }
         try? await Task.sleep(nanoseconds: 2_200_000_000)
         withAnimation(.easeInOut(duration: 0.35)) { showSplash = false }
-        if let info, info.maintenance {
-            maintenance = info.message.isEmpty ? VeeexState.defaultMessage : info.message
+        if let info {
+            outdated = info.minVersion > appVersionNumber
+            if info.maintenance {
+                maintenance = info.message.isEmpty ? VeeexState.defaultMessage : info.message
+            }
         }
         await revalidate()
     }
@@ -1103,6 +1193,7 @@ struct VeeexRootView: View {
     private func checkState() async {
         guard let info = await VeeexState.fetch() else { return }
         await MainActor.run {
+            outdated = info.minVersion > appVersionNumber
             maintenance = info.maintenance
                 ? (info.message.isEmpty ? VeeexState.defaultMessage : info.message)
                 : nil
@@ -1115,7 +1206,7 @@ struct VeeexRootView: View {
         await MainActor.run {
             if outcome.ok {
                 if let expiry = outcome.expiresAt { expiryStamp = expiry }
-            } else if outcome.message != "Sin conexión" {
+            } else if outcome.message != "Sin conexión" && outcome.message != "Actualiza VEEX" {
                 delete()
                 showKeyScreen = true
             }
