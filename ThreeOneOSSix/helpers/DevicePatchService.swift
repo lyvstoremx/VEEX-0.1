@@ -80,6 +80,18 @@ enum DevicePatchService {
         project.allBundleIdentifiers
     }
 
+    /// iOS 27.2 en algunos SoC solo empata con la forma /var de la ruta; si la
+    /// concesión directa falla se reintenta la otra variante antes de rendirse.
+    private static func alternateVarSpelling(_ path: String) -> String {
+        if path.hasPrefix("/private/var/") {
+            return String(path.dropFirst("/private".count))
+        }
+        if path.hasPrefix("/var/") {
+            return "/private" + path
+        }
+        return path
+    }
+
     private static func withResolvedContainers<T>(
         bundleIDs: [String],
         operation: ([String: URL]) throws -> T
@@ -97,7 +109,16 @@ enum DevicePatchService {
             }
             // Keep the token for the whole transaction; a release before the
             // copy/restore would revoke it on bad_query.
-            let grant = ContainerStore.grantContainerAccess(path)
+            var grant = ContainerStore.grantContainerAccess(path)
+            if grant < 0 {
+                let alternate = alternateVarSpelling(path)
+                if alternate != path {
+                    grant = SandboxAccess.grant(path: alternate)
+                    if grant >= 0 {
+                        log("patch: grant retried as /var spelling \(bundleID)")
+                    }
+                }
+            }
             if grant >= 0 { grants.append(grant) }
             roots[bundleID] = PatchPathValidator.canonicalFileURL(URL(fileURLWithPath: path, isDirectory: true))
         }
