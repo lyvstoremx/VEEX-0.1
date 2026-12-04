@@ -279,7 +279,7 @@ enum VeeexState {
 
 enum VeeexAuth {
     static let endpoint = URL(string: "https://veeex-keys.lyvstoremxweb.workers.dev/validate")!
-    static let appSecret = "VEEX-APP-4K9T"
+    static let appSecret = "VEEX-APP-K3X9"
     static let appVersion = "2"
 
     struct Outcome {
@@ -290,9 +290,6 @@ enum VeeexAuth {
 
     static func check(_ key: String) async -> Outcome {
         let normalized = VeeexKey.normalize(key)
-        if normalized == VeeexKey.master {
-            return Outcome(ok: true, expiresAt: 0, message: "")
-        }
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
