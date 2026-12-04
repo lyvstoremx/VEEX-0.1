@@ -156,13 +156,6 @@ enum VeeexSound {
     }
 }
 
-// MARK: - Diagnóstico
-
-enum VeeexDiag {
-    static var lastPatchError = "—"
-    static var lastPatchStage = "—"
-}
-
 // MARK: - Juego
 
 enum VeeexGame: String, CaseIterable, Identifiable {
@@ -1992,16 +1985,13 @@ struct VeeexMenuView: View {
                 let a = aim
                 let h = holos
                 let g = game
-                VeeexDiag.lastPatchStage = "apply"
                 try await Task.detached(priority: .userInitiated) {
                     try VeeexRunner.apply(aim: a, holos: h, game: g)
                 }.value
                 applied = true
-                VeeexDiag.lastPatchError = "—"
                 VeeexSound.play(removing ? "voz_desactivado" : "voz_activado", fallback: false)
                 flashDone()
             } else {
-                VeeexDiag.lastPatchStage = "restore"
                 try await Task.detached(priority: .userInitiated) {
                     try VeeexRunner.restoreActive()
                 }.value
@@ -2010,7 +2000,6 @@ struct VeeexMenuView: View {
             }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
-            VeeexDiag.lastPatchError = error.localizedDescription
             errorText = error.localizedDescription
             applied = VeeexRunner.activeReceipt() != nil
         }
@@ -2032,131 +2021,6 @@ struct VeeexMenuView: View {
     }
 }
 
-// MARK: - Diagnóstico
-
-struct VeeexDiagnosticsView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var report = ""
-    @State private var copied = false
-
-    private func alternateVarSpelling(_ path: String) -> String {
-        if path.hasPrefix("/private/var/") {
-            return String(path.dropFirst("/private".count))
-        }
-        if path.hasPrefix("/var/") {
-            return "/private" + path
-        }
-        return path
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if report.isEmpty {
-                        HStack(spacing: 8) {
-                            ProgressView().tint(VeeexTheme.accent)
-                            Text("Recolectando…")
-                                .font(.footnote)
-                                .foregroundStyle(VeeexTheme.textSecondary)
-                        }
-                    } else {
-                        Text(report)
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(VeeexTheme.silver)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                        Button {
-                            UIPasteboard.general.string = report
-                            copied = true
-                        } label: {
-                            Text(copied ? "COPIADO" : "COPIAR TODO")
-                                .font(.system(size: 12, weight: .black))
-                                .tracking(1.4)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
-                                .background(VeeexTheme.chrome)
-                                .foregroundStyle(.black)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(18)
-            }
-            .background(VeeexBackdrop())
-            .navigationTitle("DIAGNÓSTICO")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Cerrar") { dismiss() }
-                        .font(.footnote)
-                        .foregroundStyle(VeeexTheme.textSecondary)
-                }
-            }
-        }
-        .preferredColorScheme(.dark)
-        .task { await collect() }
-    }
-
-    private func collect() async {
-        var lines: [String] = []
-        lines.append("VEEX 0.2")
-        lines.append("iOS: \(AppInfo.osVersion) (\(AppInfo.osBuild))")
-        lines.append("Modelo: \(AppInfo.machineName)")
-        lines.append("Backend: \(SandboxAccess.backend.displayName)")
-        lines.append("App Group: \(SandboxAccess.hasAppGroup ? (SandboxAccess.appGroup ?? "presente") : "NO")")
-        lines.append("App Group usable: \(SandboxAccess.appGroup.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) } != nil)")
-
-        let probed = await Task.detached(priority: .userInitiated) { SandboxAccess.probe() }.value
-        lines.append("Probe: \(probed ? "ok" : "FALLA")")
-
-        let normal = await Task.detached(priority: .userInitiated) {
-            ContainerStore.resolveAppContainerPath(bundleID: "com.dts.freefireth")
-        }.value
-        lines.append("FF normal: \(normal ?? "NO RESUELVE")")
-
-        let maxPath = await Task.detached(priority: .userInitiated) {
-            ContainerStore.resolveAppContainerPath(bundleID: "com.dts.freefiremax")
-        }.value
-        lines.append("FF MAX: \(maxPath ?? "NO RESUELVE")")
-
-        if let path = normal {
-            let probe = await Task.detached(priority: .userInitiated) { () -> (Int64, Int64, String) in
-                let canonical = ContainerStore.canonicalLookupPath(path)
-                let alternate = alternateVarSpelling(canonical)
-                let handlePrivate = SandboxAccess.grant(path: canonical)
-                let handleVar = SandboxAccess.grant(path: alternate)
-                var result = "sin concesión"
-                let handle = handlePrivate >= 0 ? handlePrivate : handleVar
-                if handle >= 0 {
-                    let target = (path as NSString).appendingPathComponent(".veeex_write_test")
-                    let created = FileManager.default.createFile(atPath: target, contents: Data("x".utf8))
-                    result = created ? "ok" : "FALLA (errno \(errno))"
-                    try? FileManager.default.removeItem(atPath: target)
-                    SandboxAccess.release(handle)
-                }
-                return (handlePrivate, handleVar, result)
-            }.value
-            lines.append("Grant /private: \(probe.0)")
-            lines.append("Grant /var: \(probe.1)")
-            lines.append("Escritura real: \(probe.2)")
-        }
-
-        if let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
-           let free = values.volumeAvailableCapacityForImportantUsage {
-            lines.append("Libre: \(ByteCountFormatter.string(fromByteCount: free, countStyle: .file))")
-        }
-
-        lines.append("Último paso: \(VeeexDiag.lastPatchStage)")
-        lines.append("Último error: \(VeeexDiag.lastPatchError)")
-
-        let text = lines.joined(separator: "\n")
-        await MainActor.run { report = text }
-    }
-}
-
 // MARK: - Ajustes
 
 struct VeeexSettingsView: View {
@@ -2167,7 +2031,6 @@ struct VeeexSettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var paused = false
-    @State private var showDiagnostics = false
 
     var body: some View {
         NavigationStack {
@@ -2202,29 +2065,6 @@ struct VeeexSettingsView: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(paused ? VeeexTheme.bad : VeeexTheme.soportado)
                     }
-
-                    Button {
-                        showDiagnostics = true
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "stethoscope")
-                                .font(.system(size: 12))
-                            Text("DIAGNÓSTICO")
-                                .font(.system(size: 12, weight: .black))
-                                .tracking(1.4)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .background(VeeexTheme.surfaceHigh)
-                        .foregroundStyle(VeeexTheme.accent)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(VeeexTheme.accent.opacity(0.55), lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 4)
 
                     Button {
                         onSignOut()
@@ -2262,9 +2102,6 @@ struct VeeexSettingsView: View {
             }
             .toolbarBackground(VeeexTheme.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .sheet(isPresented: $showDiagnostics) {
-                VeeexDiagnosticsView()
-            }
         }
         .preferredColorScheme(.dark)
         .task {
