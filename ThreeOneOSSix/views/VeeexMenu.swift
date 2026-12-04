@@ -32,11 +32,11 @@ enum VeeexTheme {
 
     static let chrome = LinearGradient(
         stops: [
-            .init(color: Color(red: 1.0, green: 0.72, blue: 0.70), location: 0.0),
-            .init(color: Color(red: 0.95, green: 0.30, blue: 0.28), location: 0.32),
-            .init(color: Color(red: 0.58, green: 0.08, blue: 0.10), location: 0.52),
-            .init(color: Color(red: 0.96, green: 0.38, blue: 0.34), location: 0.74),
-            .init(color: Color(red: 0.62, green: 0.10, blue: 0.12), location: 1.0)
+            .init(color: Color(red: 1.0, green: 0.76, blue: 0.72), location: 0.0),
+            .init(color: Color(red: 0.98, green: 0.34, blue: 0.30), location: 0.30),
+            .init(color: Color(red: 0.62, green: 0.06, blue: 0.10), location: 0.50),
+            .init(color: Color(red: 1.0, green: 0.44, blue: 0.38), location: 0.72),
+            .init(color: Color(red: 0.66, green: 0.08, blue: 0.12), location: 1.0)
         ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
@@ -279,6 +279,7 @@ enum VeeexState {
 
 enum VeeexAuth {
     static let endpoint = URL(string: "https://veeex-keys.lyvstoremxweb.workers.dev/validate")!
+    static let adminEndpoint = "https://veeex-keys.lyvstoremxweb.workers.dev/admin"
     static let appSecret = "VEEX-APP-K3X9"
     static let appVersion = "2"
 
@@ -637,6 +638,7 @@ enum VeeexRunner {
 
 struct VeeexLogo: View {
     var compact = false
+    @State private var shimmer = false
 
     var body: some View {
         VStack(spacing: compact ? 4 : 10) {
@@ -650,15 +652,35 @@ struct VeeexLogo: View {
                     .font(.system(size: compact ? 26 : 42, weight: .black, design: .rounded))
                     .italic()
                     .foregroundStyle(VeeexTheme.chrome)
-                    .shadow(color: VeeexTheme.accent.opacity(0.75), radius: compact ? 8 : 18)
+                    .overlay {
+                        LinearGradient(
+                            colors: [.clear, Color.white.opacity(0.85), .clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: compact ? 26 : 42)
+                        .offset(x: shimmer ? 52 : -52)
+                        .blendMode(.plusLighter)
+                        .mask(
+                            Text("VEEX")
+                                .font(.system(size: compact ? 26 : 42, weight: .black, design: .rounded))
+                                .italic()
+                        )
+                    }
+                    .shadow(color: VeeexTheme.accent.opacity(0.85), radius: compact ? 9 : 20)
 
-                Text("0.1")
+                Text("0.2")
                     .font(.system(size: compact ? 9 : 12, weight: .heavy))
                     .tracking(1)
-                    .foregroundStyle(VeeexTheme.edge)
+                    .foregroundStyle(VeeexTheme.accent)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
-                    .overlay(Capsule().stroke(VeeexTheme.edge.opacity(0.8), lineWidth: 1))
+                    .overlay(Capsule().stroke(VeeexTheme.accent.opacity(0.85), lineWidth: 1))
+            }
+        }
+        .onAppear {
+            withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) {
+                shimmer = true
             }
         }
     }
@@ -726,6 +748,7 @@ struct VeeexSupportBadge: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(tint.opacity(0.45), lineWidth: 1)
         )
+        .shadow(color: tint.opacity(0.25), radius: 8)
     }
 }
 
@@ -753,11 +776,12 @@ struct VeeexSection<Content: View>: View {
                 Circle()
                     .fill(tint)
                     .frame(width: 6, height: 6)
-                    .shadow(color: tint.opacity(0.9), radius: 6)
+                    .shadow(color: tint.opacity(0.95), radius: 7)
                 Text(title)
-                    .font(.system(size: 13, weight: .bold))
-                    .tracking(1.2)
+                    .font(.system(size: 13, weight: .black))
+                    .tracking(1.3)
                     .foregroundStyle(tint)
+                    .shadow(color: tint.opacity(0.5), radius: 6)
                 Spacer()
                 if let subtitle {
                     Text(subtitle)
@@ -766,10 +790,10 @@ struct VeeexSection<Content: View>: View {
                 }
             }
             VStack(alignment: .leading, spacing: 2) { content }
-                .padding(14)
+                .padding(12)
                 .background(
                     LinearGradient(
-                        colors: [tint.opacity(0.10), VeeexTheme.surface],
+                        colors: [tint.opacity(0.16), VeeexTheme.surface],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -777,8 +801,9 @@ struct VeeexSection<Content: View>: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14)
-                        .stroke(tint.opacity(0.30), lineWidth: 1)
+                        .stroke(tint.opacity(0.40), lineWidth: 1)
                 )
+                .shadow(color: tint.opacity(0.18), radius: 14)
         }
     }
 }
@@ -810,7 +835,7 @@ struct VeeexSplashView: View {
 
                 VeeexLogo()
                     .scaleEffect(pulse ? 1.05 : 0.96)
-                    .shadow(color: VeeexTheme.accent.opacity(pulse ? 0.75 : 0.25), radius: 28)
+                    .shadow(color: VeeexTheme.accent.opacity(pulse ? 0.85 : 0.25), radius: 30)
                     .animation(
                         .easeInOut(duration: 1.15).repeatForever(autoreverses: true),
                         value: pulse
@@ -905,7 +930,7 @@ struct VeeexMaintenanceView: View {
                     Image(systemName: "wrench.and.screwdriver.fill")
                         .font(.system(size: 40))
                         .foregroundStyle(VeeexTheme.accent)
-                        .shadow(color: VeeexTheme.accent.opacity(0.7), radius: 18)
+                        .shadow(color: VeeexTheme.accent.opacity(0.8), radius: 20)
                     Text("MANTENIMIENTO")
                         .font(.system(size: 17, weight: .black))
                         .tracking(2)
@@ -959,7 +984,7 @@ struct VeeexMaintenanceView: View {
                             .background(VeeexTheme.chrome)
                             .foregroundStyle(.black)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .shadow(color: VeeexTheme.accent.opacity(0.55), radius: 16)
+                            .shadow(color: VeeexTheme.accent.opacity(0.6), radius: 18)
                     }
                     .buttonStyle(.plain)
                 }
@@ -1199,7 +1224,7 @@ struct VeeexKeyView: View {
                             .background(VeeexTheme.chrome)
                             .foregroundStyle(.black)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .shadow(color: VeeexTheme.accent.opacity(0.5), radius: 14)
+                            .shadow(color: VeeexTheme.accent.opacity(0.6), radius: 16)
                     }
                     .buttonStyle(.plain)
                 }
@@ -1228,6 +1253,7 @@ struct VeeexKeyView: View {
             RoundedRectangle(cornerRadius: 14)
                 .stroke(VeeexTheme.edge.opacity(0.4), lineWidth: 1)
         )
+        .shadow(color: VeeexTheme.accent.opacity(0.18), radius: 14)
     }
 
     private var editor: some View {
@@ -1242,8 +1268,9 @@ struct VeeexKeyView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .stroke(VeeexTheme.accent.opacity(0.55), lineWidth: 1)
+                        .stroke(VeeexTheme.accent.opacity(0.6), lineWidth: 1)
                 )
+                .shadow(color: VeeexTheme.accent.opacity(0.2), radius: 10)
                 .onChange(of: key) { newValue in
                     let normalized = VeeexKey.normalize(newValue)
                     if normalized != newValue { key = normalized }
@@ -1270,7 +1297,7 @@ struct VeeexKeyView: View {
                     .background(VeeexTheme.chrome)
                     .foregroundStyle(.black)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: VeeexTheme.accent.opacity(0.55), radius: 16)
+                    .shadow(color: VeeexTheme.accent.opacity(0.6), radius: 18)
                 }
                 .buttonStyle(.plain)
                 .disabled(busy)
@@ -1339,6 +1366,7 @@ struct VeeexGamePickerView: View {
                         .font(.system(size: 20, weight: .black))
                         .tracking(1.8)
                         .foregroundStyle(VeeexTheme.chrome)
+                        .shadow(color: VeeexTheme.accent.opacity(0.55), radius: 12)
                     Text("Los parches son distintos para cada versión.")
                         .font(.system(size: 10))
                         .foregroundStyle(VeeexTheme.textSecondary)
@@ -1366,7 +1394,7 @@ struct VeeexGamePickerView: View {
         } label: {
             HStack(spacing: 12) {
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(option.available ? VeeexTheme.accent.opacity(0.18) : Color.white.opacity(0.05))
+                    .fill(option.available ? VeeexTheme.accent.opacity(0.22) : Color.white.opacity(0.05))
                     .frame(width: 42, height: 42)
                     .overlay(
                         Image(systemName: "flame.fill")
@@ -1375,7 +1403,7 @@ struct VeeexGamePickerView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(option.title)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 14, weight: .black))
                         .tracking(0.8)
                         .foregroundStyle(option.available ? VeeexTheme.silver : VeeexTheme.textSecondary)
                     Text(option.detail)
@@ -1405,7 +1433,7 @@ struct VeeexGamePickerView: View {
             .background(
                 LinearGradient(
                     colors: [
-                        option.available ? VeeexTheme.accent.opacity(0.12) : Color.white.opacity(0.03),
+                        option.available ? VeeexTheme.accent.opacity(0.16) : Color.white.opacity(0.03),
                         VeeexTheme.surface
                     ],
                     startPoint: .topLeading,
@@ -1416,10 +1444,11 @@ struct VeeexGamePickerView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 16)
                     .stroke(
-                        option.available ? VeeexTheme.accent.opacity(0.55) : VeeexTheme.edge.opacity(0.30),
+                        option.available ? VeeexTheme.accent.opacity(0.6) : VeeexTheme.edge.opacity(0.30),
                         lineWidth: 1
                     )
             )
+            .shadow(color: option.available ? VeeexTheme.accent.opacity(0.22) : .clear, radius: 14)
         }
         .buttonStyle(.plain)
     }
@@ -1483,6 +1512,8 @@ struct VeeexMenuView: View {
     @State private var conflict: String?
     @State private var pendingAim: VeeexAim?
     @State private var pendingHolo: String?
+    @State private var removing = false
+    @State private var glow = false
 
     private var aim: VeeexAim? { VeeexAim(rawValue: aimRaw) }
 
@@ -1525,7 +1556,7 @@ struct VeeexMenuView: View {
                         if hasSelection {
                             Button(action: clearAll) {
                                 Text("QUITAR TODO")
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.system(size: 12, weight: .black))
                                     .tracking(1.6)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 13)
@@ -1534,7 +1565,7 @@ struct VeeexMenuView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 12)
-                                            .stroke(VeeexTheme.bad.opacity(0.55), lineWidth: 1)
+                                            .stroke(VeeexTheme.bad.opacity(0.6), lineWidth: 1)
                                     )
                             }
                             .buttonStyle(.plain)
@@ -1558,6 +1589,9 @@ struct VeeexMenuView: View {
                 .onAppear {
                     proxy = reader
                     applied = VeeexRunner.activeReceipt() != nil
+                    withAnimation(.easeInOut(duration: 1.9).repeatForever(autoreverses: true)) {
+                        glow = true
+                    }
                 }
                 .alert("Un parche por grupo", isPresented: Binding(
                     get: { conflict != nil },
@@ -1610,7 +1644,7 @@ struct VeeexMenuView: View {
                 .font(.system(size: 19, weight: .black))
                 .tracking(2.0)
                 .foregroundStyle(VeeexTheme.chrome)
-                .shadow(color: VeeexTheme.accent.opacity(0.65), radius: 12)
+                .shadow(color: VeeexTheme.accent.opacity(0.75), radius: 12)
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
 
@@ -1622,7 +1656,7 @@ struct VeeexMenuView: View {
         .padding(16)
         .background(
             LinearGradient(
-                colors: [VeeexTheme.accent.opacity(0.20), VeeexTheme.surface],
+                colors: [VeeexTheme.accent.opacity(0.26), VeeexTheme.surface],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -1630,9 +1664,9 @@ struct VeeexMenuView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(VeeexTheme.accent.opacity(0.55), lineWidth: 1)
+                .stroke(VeeexTheme.accent.opacity(glow ? 0.85 : 0.45), lineWidth: 1)
         )
-        .shadow(color: VeeexTheme.accent.opacity(0.25), radius: 16)
+        .shadow(color: VeeexTheme.accent.opacity(glow ? 0.42 : 0.16), radius: glow ? 22 : 12)
     }
 
     private var profileCard: some View {
@@ -1676,16 +1710,16 @@ struct VeeexMenuView: View {
                     UISelectionFeedbackGenerator().selectionChanged()
                 } label: {
                     Text(item.short)
-                        .font(.system(size: 9, weight: .heavy))
+                        .font(.system(size: 9, weight: .black))
                         .tracking(0.9)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .foregroundStyle(tab == item ? VeeexTheme.accent : VeeexTheme.textSecondary)
+                        .padding(.vertical, 10)
+                        .foregroundStyle(tab == item ? .black : VeeexTheme.textSecondary)
                         .background(
                             RoundedRectangle(cornerRadius: 9)
-                                .fill(tab == item ? VeeexTheme.accent.opacity(0.14) : Color.clear)
+                                .fill(tab == item ? AnyShapeStyle(VeeexTheme.chrome) : AnyShapeStyle(Color.clear))
                         )
                 }
                 .buttonStyle(.plain)
@@ -1696,7 +1730,7 @@ struct VeeexMenuView: View {
         .clipShape(RoundedRectangle(cornerRadius: 11))
         .overlay(
             RoundedRectangle(cornerRadius: 11)
-                .stroke(VeeexTheme.edge.opacity(0.40), lineWidth: 1)
+                .stroke(VeeexTheme.edge.opacity(0.45), lineWidth: 1)
         )
     }
 
@@ -1706,7 +1740,7 @@ struct VeeexMenuView: View {
                 Circle()
                     .fill(syncing || applied ? VeeexTheme.accent : VeeexTheme.edge)
                     .frame(width: 7, height: 7)
-                    .shadow(color: VeeexTheme.accent.opacity(syncing || applied ? 0.9 : 0.3), radius: 5)
+                    .shadow(color: VeeexTheme.accent.opacity(syncing || applied ? 0.95 : 0.3), radius: 6)
                 Text(syncing ? "APLICANDO" : (applied ? "ACTIVO" : "ORIGINAL"))
                     .font(.system(size: 9, weight: .heavy))
                     .tracking(1.1)
@@ -1732,7 +1766,7 @@ struct VeeexMenuView: View {
                 .padding(.vertical, 11)
                 .background(VeeexTheme.chrome)
                 .clipShape(Capsule())
-                .shadow(color: VeeexTheme.accent.opacity(0.5), radius: 12)
+                .shadow(color: VeeexTheme.accent.opacity(0.6), radius: 14)
             }
             .buttonStyle(.plain)
         }
@@ -1742,7 +1776,7 @@ struct VeeexMenuView: View {
         .background(.ultraThinMaterial)
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(VeeexTheme.edge.opacity(0.35))
+                .fill(VeeexTheme.accent.opacity(0.35))
                 .frame(height: 0.5)
         }
     }
@@ -1752,7 +1786,7 @@ struct VeeexMenuView: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 44))
                 .foregroundStyle(VeeexTheme.chrome)
-                .shadow(color: VeeexTheme.accent.opacity(0.95), radius: 24)
+                .shadow(color: VeeexTheme.accent.opacity(0.95), radius: 26)
             Text("LISTO")
                 .font(.system(size: 22, weight: .black))
                 .tracking(4)
@@ -1766,9 +1800,9 @@ struct VeeexMenuView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 20)
-                .stroke(VeeexTheme.accent.opacity(0.9), lineWidth: 2)
+                .stroke(VeeexTheme.accent.opacity(0.95), lineWidth: 2)
         )
-        .shadow(color: VeeexTheme.accent.opacity(0.5), radius: 28)
+        .shadow(color: VeeexTheme.accent.opacity(0.6), radius: 30)
         .padding(.top, 8)
         .transition(.scale(scale: 0.85).combined(with: .opacity))
     }
@@ -1778,8 +1812,9 @@ struct VeeexMenuView: View {
             Circle()
                 .fill(syncing || applied ? VeeexTheme.accent : VeeexTheme.edge)
                 .frame(width: 6, height: 6)
+                .shadow(color: VeeexTheme.accent.opacity(0.8), radius: 5)
             Text(syncing ? "APLICANDO…" : (applied ? "ACTIVADO" : "ORIGINALES"))
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: 9, weight: .black))
                 .tracking(1.4)
                 .foregroundStyle(applied || syncing ? VeeexTheme.accent : VeeexTheme.textSecondary)
             Spacer()
@@ -1794,11 +1829,12 @@ struct VeeexMenuView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 15))
+                    .font(.system(size: 16))
                     .foregroundStyle(active ? VeeexTheme.accent : VeeexTheme.edge)
+                    .shadow(color: active ? VeeexTheme.accent.opacity(0.8) : .clear, radius: 6)
                 Text(option.label)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(VeeexTheme.silver)
+                    .font(.system(size: 14, weight: active ? .bold : .medium))
+                    .foregroundStyle(active ? Color.white : VeeexTheme.silver)
                 if option.hasAntenna {
                     Text("ANTENA")
                         .font(.system(size: 8, weight: .heavy))
@@ -1806,11 +1842,16 @@ struct VeeexMenuView: View {
                         .foregroundStyle(VeeexTheme.accent)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .overlay(Capsule().stroke(VeeexTheme.accent.opacity(0.6), lineWidth: 1))
+                        .overlay(Capsule().stroke(VeeexTheme.accent.opacity(0.65), lineWidth: 1))
                 }
                 Spacer()
             }
-            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(active ? VeeexTheme.accent.opacity(0.18) : Color.clear)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1823,18 +1864,24 @@ struct VeeexMenuView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 15))
+                    .font(.system(size: 16))
                     .foregroundStyle(active ? tint : VeeexTheme.edge)
+                    .shadow(color: active ? tint.opacity(0.85) : .clear, radius: 6)
                 Circle()
                     .fill(tint)
                     .frame(width: 7, height: 7)
-                    .shadow(color: tint.opacity(0.75), radius: 4)
+                    .shadow(color: tint.opacity(0.8), radius: 5)
                 Text(label)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(VeeexTheme.silver)
+                    .font(.system(size: 14, weight: active ? .bold : .medium))
+                    .foregroundStyle(active ? Color.white : VeeexTheme.silver)
                 Spacer()
             }
-            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(active ? tint.opacity(0.16) : Color.clear)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1844,6 +1891,7 @@ struct VeeexMenuView: View {
         UISelectionFeedbackGenerator().selectionChanged()
         if aim == option {
             aimRaw = ""
+            removing = true
             scheduleSync()
             return
         }
@@ -1853,6 +1901,7 @@ struct VeeexMenuView: View {
             return
         }
         aimRaw = option.rawValue
+        removing = false
         scheduleSync()
     }
 
@@ -1862,6 +1911,7 @@ struct VeeexMenuView: View {
         if set.contains(packageName) {
             set.remove(packageName)
             holoRaw = set.sorted().joined(separator: ",")
+            removing = true
             scheduleSync()
             return
         }
@@ -1873,6 +1923,7 @@ struct VeeexMenuView: View {
         }
         set.insert(packageName)
         holoRaw = set.sorted().joined(separator: ",")
+        removing = false
         scheduleSync()
     }
 
@@ -1887,6 +1938,7 @@ struct VeeexMenuView: View {
             set.insert(next)
             holoRaw = set.sorted().joined(separator: ",")
         }
+        removing = false
         clearConflict()
         scheduleSync()
     }
@@ -1900,13 +1952,14 @@ struct VeeexMenuView: View {
     private func clearAll() {
         aimRaw = ""
         holoRaw = ""
+        removing = true
         scheduleSync()
     }
 
     private func scheduleSync() {
         syncTask?.cancel()
         syncTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 400_000_000)
+            try? await Task.sleep(nanoseconds: 200_000_000)
             guard !Task.isCancelled else { return }
             await performSync()
         }
@@ -1929,11 +1982,8 @@ struct VeeexMenuView: View {
                     try VeeexRunner.apply(aim: a, holos: h, game: g)
                 }.value
                 applied = true
-                VeeexSound.play("voz_activado", fallback: false)
+                VeeexSound.play(removing ? "voz_desactivado" : "voz_activado", fallback: false)
                 flashDone()
-                withAnimation(.easeOut(duration: 0.3)) {
-                    proxy?.scrollTo("bottom", anchor: .bottom)
-                }
             } else {
                 try await Task.detached(priority: .userInitiated) {
                     try VeeexRunner.restoreActive()
@@ -2013,7 +2063,7 @@ struct VeeexSettingsView: View {
                         onSignOut()
                     } label: {
                         Text("CERRAR SESIÓN")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 12, weight: .black))
                             .tracking(1.6)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 13)
