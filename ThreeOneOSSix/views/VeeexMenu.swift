@@ -268,6 +268,7 @@ enum VeeexState {
         var request = URLRequest(url: url)
         request.timeoutInterval = 8
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue(VeeexAuth.appVersion, forHTTPHeaderField: "x-app-version")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -291,7 +292,7 @@ enum VeeexAuth {
     static let adminEndpoint = "https://veeex-keys.lyvstoremxweb.workers.dev/admin"
     private static let secretParts = ["VEEX-A", "PP-K3", "X9"]
     static var appSecret: String { secretParts.joined() }
-    static let appVersion = "3"
+    static let appVersion = "4"
 
     struct Outcome {
         let ok: Bool
@@ -927,9 +928,7 @@ struct VeeexUnsupportedView: View {
 
 struct VeeexMaintenanceView: View {
     let message: String
-    let canEnterKey: Bool
     var onRetry: () -> Void
-    var onKey: () -> Void
 
     var body: some View {
         ScrollView {
@@ -984,21 +983,6 @@ struct VeeexMaintenanceView: View {
                     )
                 }
                 .buttonStyle(.plain)
-
-                if canEnterKey {
-                    Button(action: onKey) {
-                        Text("PONER KEY")
-                            .font(.system(size: 12, weight: .black))
-                            .tracking(1.6)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(VeeexTheme.chrome)
-                            .foregroundStyle(.black)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .shadow(color: VeeexTheme.accent.opacity(0.6), radius: 18)
-                    }
-                    .buttonStyle(.plain)
-                }
 
                 Button(action: onRetry) {
                     Text("REINTENTAR")
@@ -1127,15 +1111,13 @@ struct VeeexRootView: View {
                     .transition(.opacity)
             } else if !VeeexSupport.isSupported {
                 VeeexUnsupportedView()
-            } else if outdated && !isAdmin && !showKeyScreen {
-                VeeexOutdatedView(onRetry: { Task { await checkState() } })
-            } else if let maintenance, !isAdmin, !showKeyScreen {
+            } else if let maintenance, !isAdmin {
                 VeeexMaintenanceView(
                     message: maintenance,
-                    canEnterKey: storedKey.isEmpty,
-                    onRetry: { Task { await checkState() } },
-                    onKey: { showKeyScreen = true }
+                    onRetry: { Task { await checkState() } }
                 )
+            } else if outdated && !isAdmin && !showKeyScreen {
+                VeeexOutdatedView(onRetry: { Task { await checkState() } })
             } else if isActive && !showKeyScreen && game == nil {
                 VeeexGamePickerView(
                     onPick: { picked in
