@@ -515,6 +515,7 @@ enum VeeexKey {
 
     private static let basicPattern = #"^VEEX-BASIC-[A-Z0-9]{4}-[A-Z0-9]{4}_[A-Z0-9]{4}$"#
     private static let premiumPattern = #"^VEEX-PREMIUM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$"#
+    private static let legacyPattern = #"^VEEX-[A-Z0-9]{4}-[A-Z0-9]{4}$"#
 
     static func normalize(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -524,12 +525,14 @@ enum VeeexKey {
         let value = normalize(raw)
         if value.hasPrefix("VEEX-BASIC-") { return .basic }
         if value.hasPrefix("VEEX-PREMIUM-") { return .premium }
+        if value.range(of: legacyPattern, options: .regularExpression) != nil { return .premium }
         return nil
     }
 
     static func isValidFormat(_ raw: String) -> Bool {
         let value = normalize(raw)
         if value == master { return true }
+        if value.range(of: legacyPattern, options: .regularExpression) != nil { return true }
         guard let tier = tier(of: value) else { return false }
         let pattern = tier == .basic ? basicPattern : premiumPattern
         return value.range(of: pattern, options: .regularExpression) != nil
