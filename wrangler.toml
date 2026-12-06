@@ -9,3 +9,7 @@ enabled = true
 [[kv_namespaces]]
 binding = "PACKS_KV"
 id = "31ba65146cf649cb91055b23987a020e"
+
+[[kv_namespaces]]
+binding = "KEYS_KV"
+id = "b0756ffc06d247f3ab91a605b9eddfe8"
