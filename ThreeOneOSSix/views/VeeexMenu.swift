@@ -259,9 +259,9 @@ enum VeeexTier: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .free: return "Head + holograma verde"
-        case .basic: return "Amarillo · Azul · Rosa · Head y Pecho"
-        case .premium: return "Los 8 aim + 5 hologramas exclusivos"
+        case .free: return "3 funciones"
+        case .basic: return "10 funciones"
+        case .premium: return "18 funciones"
         }
     }
 
@@ -1511,7 +1511,7 @@ struct VeeexKeyView: View {
             Text("Este plan no necesita key.")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(VeeexTheme.silver)
-            Text("Head sin antena y hologramas verdes.")
+            Text("3 funciones desbloqueadas.")
                 .font(.system(size: 10))
                 .foregroundStyle(VeeexTheme.textSecondary)
                 .multilineTextAlignment(.center)
