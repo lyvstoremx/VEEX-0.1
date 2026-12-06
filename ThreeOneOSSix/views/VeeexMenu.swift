@@ -636,6 +636,10 @@ enum VeeexAuth {
     static func check(_ key: String) async -> Outcome {
         let normalized = VeeexKey.normalize(key)
 
+        if VeeexKey.isMaster(normalized) {
+            return Outcome(ok: true, expiresAt: 0, message: "")
+        }
+
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 12
@@ -1939,21 +1943,25 @@ struct VeeexKeyView: View {
         busy = true
         error = nil
         Task {
-            let outcome = await VeeexAuth.check(value)
-            guard outcome.ok else {
-                await MainActor.run {
-                    busy = false
-                    error = outcome.message
-                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+            var stamp: Double = 0
+            if !VeeexKey.isMaster(value) {
+                let outcome = await VeeexAuth.check(value)
+                guard outcome.ok else {
+                    await MainActor.run {
+                        busy = false
+                        error = outcome.message
+                        UINotificationFeedbackGenerator().notificationOccurred(.error)
+                    }
+                    return
                 }
-                return
+                stamp = outcome.expiresAt ?? 0
             }
 
             let reply = await VeeexGate.open(key: value, tier: tier)
             await MainActor.run {
                 busy = false
                 if reply.ok {
-                    onSave(value, outcome.expiresAt ?? 0)
+                    onSave(value, stamp)
                 } else {
                     error = reply.message
                     UINotificationFeedbackGenerator().notificationOccurred(.error)
