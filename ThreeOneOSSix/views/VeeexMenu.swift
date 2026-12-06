@@ -109,6 +109,10 @@ struct VeeexBackdrop: View {
 
     private var picture: UIImage? { VeeexAssets.image(resolved) }
 
+    private var hasVideo: Bool {
+        Bundle.main.url(forResource: "veeex_bg", withExtension: "mp4") != nil
+    }
+
     var body: some View {
         GeometryReader { geo in
             ZStack {
@@ -119,16 +123,28 @@ struct VeeexBackdrop: View {
                         Image(uiImage: picture)
                             .resizable()
                             .scaledToFill()
-                    } else if Bundle.main.url(forResource: "veeex_bg", withExtension: "mp4") != nil {
+                            .blur(radius: 28)
+                            .opacity(0.55)
+                    } else if hasVideo {
                         VeeexVideoBackdrop()
-                    } else {
-                        Image("veeex_bg")
-                            .resizable()
-                            .scaledToFill()
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
+
+                Group {
+                    if let picture {
+                        Image(uiImage: picture)
+                            .resizable()
+                            .scaledToFit()
+                            .opacity(0.96)
+                    } else if !hasVideo {
+                        Image("veeex_bg")
+                            .resizable()
+                            .scaledToFit()
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
 
                 LinearGradient(
                     colors: [
@@ -971,24 +987,31 @@ struct VeeexSplashView: View {
 
     var body: some View {
         ZStack {
+            VeeexTheme.background.ignoresSafeArea()
+
             if let splash {
                 GeometryReader { geo in
                     Image(uiImage: splash)
                         .resizable()
                         .scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height)
+                        .blur(radius: 30)
+                        .opacity(0.6)
                         .clipped()
+
+                    Image(uiImage: splash)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: geo.size.width, height: geo.size.height)
                 }
                 .ignoresSafeArea()
-            } else {
-                VeeexTheme.background.ignoresSafeArea()
             }
 
             LinearGradient(
                 colors: [
-                    Color.black.opacity(0.62),
-                    Color.black.opacity(0.26),
-                    Color.black.opacity(0.86)
+                    Color.black.opacity(0.60),
+                    Color.black.opacity(0.24),
+                    Color.black.opacity(0.85)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
