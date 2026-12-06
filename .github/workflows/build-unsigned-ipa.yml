@@ -56,8 +56,8 @@ jobs:
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/3106.app"
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName VEEX 0.2" "$APP/Info.plist" \
-            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string VEEX 0.2" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName VEEX 0.3" "$APP/Info.plist" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string VEEX 0.3" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleName VEEX" "$APP/Info.plist" \
             || /usr/libexec/PlistBuddy -c "Add :CFBundleName string VEEX" "$APP/Info.plist"
           mkdir Payload
