@@ -49,10 +49,12 @@ enum VeeexTheme {
 
 enum VeeexAssets {
     static func url(_ prefix: String) -> URL? {
-        let all = Bundle.main.urls(forResourcesWithExtension: nil, subdirectory: nil) ?? []
-        return all.first {
-            $0.lastPathComponent.lowercased().hasPrefix(prefix.lowercased())
+        let root = Bundle.main.urls(forResourcesWithExtension: nil, subdirectory: nil) ?? []
+        if let hit = root.first(where: { $0.lastPathComponent.lowercased().hasPrefix(prefix.lowercased()) }) {
+            return hit
         }
+        let patched = Bundle.main.urls(forResourcesWithExtension: nil, subdirectory: "Patches") ?? []
+        return patched.first { $0.lastPathComponent.lowercased().hasPrefix(prefix.lowercased()) }
     }
 
     static func image(_ prefix: String) -> UIImage? {
@@ -248,10 +250,10 @@ enum VeeexTier: String, CaseIterable, Identifiable {
             return ["holo_armas_amarillo", "holo_armas_azul", "holo_armas_rosa",
                     "holo_pj_amarillo", "holo_pj_azul", "holo_pj_rosa"]
         case .premium:
-            return ["holo_armas_robo_rojo", "holo_armas_negro", "holo_armas_x_cian",
-                    "holo_armas_x_rosamorado", "holo_armas_robo_azul",
-                    "holo_pj_robo_rojo", "holo_pj_negro", "holo_pj_x_cian",
-                    "holo_pj_x_rosamorado", "holo_pj_robo_azul"]
+            return ["holo_armas_negro", "holo_armas_robo_rojo", "holo_armas_robo_azul",
+                    "holo_armas_x_cian", "holo_armas_x_rosamorado",
+                    "holo_pj_negro", "holo_pj_robo_rojo", "holo_pj_robo_azul",
+                    "holo_pj_x_cian", "holo_pj_x_rosamorado"]
         }
     }
 }
@@ -531,8 +533,8 @@ enum VeeexCatalog {
             .replacingOccurrences(of: "holo_armas_", with: "")
             .replacingOccurrences(of: "holo_pj_", with: "")
         switch base {
-        case "robo_azul": return "Azul Robo"
-        case "robo_rojo": return "Rojo Robo"
+        case "robo_azul": return "Azul"
+        case "robo_rojo": return "Rojo"
         case "x_cian": return "Cian X"
         case "x_rosamorado": return "Rosa Morado X"
         case "verde": return "Verde"
