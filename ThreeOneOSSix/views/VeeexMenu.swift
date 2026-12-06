@@ -109,10 +109,6 @@ struct VeeexBackdrop: View {
 
     private var picture: UIImage? { VeeexAssets.image(resolved) }
 
-    private var hasVideo: Bool {
-        Bundle.main.url(forResource: "veeex_bg", withExtension: "mp4") != nil
-    }
-
     var body: some View {
         GeometryReader { geo in
             ZStack {
@@ -123,28 +119,16 @@ struct VeeexBackdrop: View {
                         Image(uiImage: picture)
                             .resizable()
                             .scaledToFill()
-                            .blur(radius: 28)
-                            .opacity(0.55)
-                    } else if hasVideo {
+                    } else if Bundle.main.url(forResource: "veeex_bg", withExtension: "mp4") != nil {
                         VeeexVideoBackdrop()
+                    } else {
+                        Image("veeex_bg")
+                            .resizable()
+                            .scaledToFill()
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
-
-                Group {
-                    if let picture {
-                        Image(uiImage: picture)
-                            .resizable()
-                            .scaledToFit()
-                            .opacity(0.96)
-                    } else if !hasVideo {
-                        Image("veeex_bg")
-                            .resizable()
-                            .scaledToFit()
-                    }
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
 
                 LinearGradient(
                     colors: [
