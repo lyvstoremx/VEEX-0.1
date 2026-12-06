@@ -27,7 +27,7 @@ const PACKS = {
     ...AIMS,
     "holo_armas_negro", "holo_armas_robo_rojo", "holo_armas_robo_azul",
     "holo_armas_x_cian", "holo_armas_x_rosamorado",
-    "holo_pj_negro", "holo_pj_robo_rojo", "holo_pj_robo_azul",
+    "holo_pj_negro", "holo_pj_rojo", "holo_pj_robo_azul",
     "holo_pj_x_cian", "holo_pj_x_rosamorado"
   ]
 };
@@ -175,18 +175,20 @@ export default {
         if (!declared) return json({ ok: false, reason: "unknown" }, 401);
         if (declared !== "master" && declared !== tier) return json({ ok: false, reason: "tier_mismatch" }, 403);
 
-        const res = await fetch(`${OLD}/validate`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-app-secret": APP_SECRET,
-            "x-app-version": "5"
-          },
-          body: JSON.stringify({ key, hwid })
-        });
-        const out = await res.json().catch(() => ({}));
-        if (res.status !== 200 || out.ok !== true) {
-          return json({ ok: false, reason: out.reason || "unknown" }, 401);
+        if (declared !== "master") {
+          const res = await fetch(`${OLD}/validate`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-app-secret": APP_SECRET,
+              "x-app-version": "5"
+            },
+            body: JSON.stringify({ key, hwid })
+          });
+          const out = await res.json().catch(() => ({}));
+          if (res.status !== 200 || out.ok !== true) {
+            return json({ ok: false, reason: out.reason || "unknown" }, 401);
+          }
         }
         tier = declared;
       }
