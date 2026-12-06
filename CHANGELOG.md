@@ -2,6 +2,24 @@
 
 All notable user-facing changes are documented in this file.
 
+## [Sin publicar] - 2026-12-06
+
+### Changed
+
+- Los paquetes `.3106` ya no viajan dentro del IPA: se sirven desde el KV del gate y se cachean en el dispositivo. El IPA baja de 35.6 MB a 17.2 MB.
+- La validación de keys pasa al gate propio (`/validate`); el worker `veeex-keys` deja de usarse para la app.
+- La master ya no depende de `veeex-keys` y no se borra al reabrir la app.
+
+### Fixed
+
+- `VeeexGate` quedó fusionado en `VeeexMenu.swift`; el archivo suelto no estaba en el proyecto y se eliminó.
+- Los `.3106` salieron de `Resources/Patches`; la carpeta sigue como referencia y solo lleva audios e imágenes.
+
+### Security
+
+- `/admin` protegido por secreto en variable de Cloudflare, ya no escrito en el repo.
+- `GATE_SECRET` sale del repo a variable de Cloudflare, para que nadie pueda firmar tokens con tier master.
+
 ## [3.2.5 rebuild] - 2026-11-14
 
 版本号与 build（3.2.5 / 24）保持不变的同版本号重发。新包 SHA256 `aa76f4e5f904fc0eb90a54d35f33c2df8e9ecb54059f526ff880f8dd0ba0fca8`；旧包备份于 `dist/backups/`。新增能力与修复如下（参考 GestaltX v1.1.1 release notes 的问题清单语义）：
@@ -20,7 +38,7 @@ All notable user-facing changes are documented in this file.
 - 显式编辑的字段不再被预设覆盖（GestaltX #137）：手动编辑过的 `CacheExtra` 键持久记录，预设应用时跳过。
 - plist 精确比较按 CF 类型 + Integer/Real 身份判定（GestaltX #139 语义）：`<true/>` 不再等于 `<integer>1</integer>`，`<integer>1</integer>` 不再等于 `<real>1.0</real>`。
 - 关闭 MobileGestalt 开关不再删键：按原值 CF 类型写同类型假值（Boolean→false / Integer→0 / Real→0.0），与 docs/RISKS.md「不新增不删键」防 iOS 27 重启反弹规则对齐。
-- issue #3 回归护栏：策略门新增静态检查，拒绝 `.allSatisfy(…\.contains)` 形态的裸函数引用；修复 `CleanerView.swift` 残留的同型写法（3.2.5 曾称「全仓唯一一处」失准）。
+- issue #3 回归护栏：策略门新增静态检查，拒绝 `.allSatisfy(…\\.contains)` 形态的裸函数引用；修复 `CleanerView.swift` 残留的同型写法（3.2.5 曾称「全仓唯一一处」失准）。
 - 更新检查删除已废弃的 `AppReleaseDisplayVersion` 读取分支（3.1.8 误报根因残留）；e2e 期望改为从 Info.plist 动态推导，不再硬编码 tag。
 
 ### Other
@@ -127,7 +145,7 @@ All notable user-facing changes are documented in this file.
 - App Data 与清理器改为 LaunchServices 数据库直出：首次找到库后持久化库路径与紧凑目录缓存，后续冷启动不再做 6–13 秒文件系统枚举。
 - 列表先发布缓存目录，再后台补图标/版本；日志新增 `catalog cache load/built` 与首屏耗时。
 - 数据库不可用时才回退文件系统扫描；MHA 候选激活在目录已完整时跳过。
-- 主页替换为“功能”聚合页；底部固定 5 项：功能 / 文件 / 搜索 / 清理 / 壁纸。
+- 主页替换为"功能"聚合页；底部固定 5 项：功能 / 文件 / 搜索 / 清理 / 壁纸。
 - 仓库市场、仓库源、补丁工程与备份中心移入功能页；设置页移除底栏开关与开发者模式开关。
 - 功能页、卡片说明与运行状态补齐简中 / English / Tiếng Việt 三语。
 - 新增可取消扫描：进度、剩余时间、隐藏、停止、后台任务；回退枚举改用 `pathleak`。
