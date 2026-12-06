@@ -7,7 +7,6 @@ const RAW =
 
 const APP_SECRET = "VEEX-APP-K3X9";
 const GATE_SECRET = "veeex-gate-2026-lyvstoremx-9f3a";
-const ADMIN = "veeex-import-2026-levi";
 const TTL = 60 * 60 * 24;
 const MASTER = "LEVIADMIN2004";
 
@@ -93,6 +92,15 @@ function allows(tier, name) {
   return (PACKS[tier] || []).includes(name);
 }
 
+function adminOk(url, env) {
+  const given = url.searchParams.get("s") || "";
+  const secret = env.ADMIN || "";
+  if (!given || !secret || given.length !== secret.length) return false;
+  let diff = 0;
+  for (let i = 0; i < secret.length; i++) diff |= given.charCodeAt(i) ^ secret.charCodeAt(i);
+  return diff === 0;
+}
+
 async function store(env, name) {
   const cached = await env.PACKS_KV.get(name, "arrayBuffer");
   if (cached) return cached;
@@ -122,7 +130,7 @@ export default {
     }
 
     if (path === "/admin/import") {
-      if (url.searchParams.get("s") !== ADMIN) return json({ ok: false, reason: "auth" }, 401);
+      if (!adminOk(url, env)) return json({ ok: false, reason: "auth" }, 401);
       const done = [];
       const failed = [];
       for (const name of ALL) {
@@ -140,13 +148,13 @@ export default {
     }
 
     if (path === "/admin/stats") {
-      if (url.searchParams.get("s") !== ADMIN) return json({ ok: false, reason: "auth" }, 401);
+      if (!adminOk(url, env)) return json({ ok: false, reason: "auth" }, 401);
       const list = await env.PACKS_KV.list({ limit: 100 });
       return json({ ok: true, count: list.keys.length, keys: list.keys.map((k) => k.name) });
     }
 
     if (path === "/admin/clear") {
-      if (url.searchParams.get("s") !== ADMIN) return json({ ok: false, reason: "auth" }, 401);
+      if (!adminOk(url, env)) return json({ ok: false, reason: "auth" }, 401);
       const list = await env.PACKS_KV.list({ limit: 100 });
       for (const k of list.keys) await env.PACKS_KV.delete(k.name);
       return json({ ok: true, removed: list.keys.length });
