@@ -4,7 +4,7 @@ const RAW =
   "https://raw.githubusercontent.com/lyvstoremx/VEEX-0.1/main/ThreeOneOSSix/Resources/Patches";
 
 const APP_SECRET = "VEEX-APP-K3X9";
-const GATE_SECRET = "veeex-gate-2026-lyvstoremx-9f3a";
+const GATE_FALLBACK = "veeex-gate-2026-lyvstoremx-9f3a";
 const TTL = 60 * 60 * 24;
 const MASTER = "LEVIADMIN2004";
 const ADMIN_ID = "8426713423";
@@ -48,23 +48,24 @@ function unb64url(str) {
   return Uint8Array.from(atob(pad), (c) => c.charCodeAt(0));
 }
 
-async function hmacKey() {
+async function hmacKey(env) {
+  const secret = env.GATE_SECRET || GATE_FALLBACK;
   return crypto.subtle.importKey(
-    "raw", enc.encode(GATE_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]
+    "raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]
   );
 }
 
-async function sign(payload) {
+async function sign(env, payload) {
   const data = enc.encode(JSON.stringify(payload));
-  const sig = await crypto.subtle.sign("HMAC", await hmacKey(), data);
+  const sig = await crypto.subtle.sign("HMAC", await hmacKey(env), data);
   return `${b64url(data)}.${b64url(sig)}`;
 }
 
-async function verify(token) {
+async function verify(env, token) {
   if (!token || !token.includes(".")) return null;
   const [body, sig] = token.split(".");
   try {
-    const ok = await crypto.subtle.verify("HMAC", await hmacKey(), unb64url(sig), unb64url(body));
+    const ok = await crypto.subtle.verify("HMAC", await hmacKey(env), unb64url(sig), unb64url(body));
     if (!ok) return null;
     const payload = JSON.parse(new TextDecoder().decode(unb64url(body)));
     if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) return null;
@@ -203,7 +204,7 @@ function contactRow() {
 function durRow(tier, free) {
   const unit = free ? "h" : "d";
   const items = free ? [1, 3, 6, 12, 24] : [1, 7, 15, 30];
-  const row = items.map((n) => ({ text: `${n} ${free ? "h" : "d"}`, callback_data: `g:${tier}:${n}${unit}` }));
+  const row = items.map((n) => ({ text: `${n} ${unit}`, callback_data: `g:${tier}:${n}${unit}` }));
   const rows = [];
   for (let i = 0; i < row.length; i += 3) rows.push(row.slice(i, i + 3));
   if (!free) rows.push([{ text: "♾ Permanente", callback_data: `g:${tier}:0d` }]);
@@ -517,7 +518,7 @@ async function onText(env, msg) {
 
 // ---------- app ----------
 
-async function validate(env, body, request) {
+async function validate(env, body) {
   const key = (body.key || "").trim().toUpperCase();
   const hwid = (body.hwid || "").trim();
   if (!hwid) return json({ ok: false, reason: "unknown" }, 401);
@@ -545,6 +546,25 @@ export default {
 
     if (path === "/health") return json({ ok: true });
 
+    if (path === "/diag") {
+      const kv = !!env.KEYS_KV;
+      let probe = "sin KV";
+      if (kv) {
+        try {
+          await env.KEYS_KV.put("probe", "1");
+          probe = (await env.KEYS_KV.get("probe")) === "1" ? "ok" : "lectura falla";
+          await env.KEYS_KV.delete("probe");
+        } catch (e) { probe = String(e); }
+      }
+      return json({
+        kv,
+        probe,
+        token: !!env.BOT_TOKEN,
+        gate: !!env.GATE_SECRET,
+        admin: env.ADMIN_ID || ADMIN_ID
+      });
+    }
+
     if (path === "/state") {
       const s = await state(env);
       return json({ maintenance: s.maintenance, message: s.message, minVersion: s.minVersion || 0 });
@@ -555,7 +575,7 @@ export default {
       if (secret !== APP_SECRET) return json({ ok: false, reason: "unauthorized" }, 401);
       let body = {};
       try { body = await request.json(); } catch { return json({ ok: false, reason: "body" }, 400); }
-      return validate(env, body, request);
+      return validate(env, body);
     }
 
     if (path === "/tg" && request.method === "POST") {
@@ -568,7 +588,9 @@ export default {
       try {
         if (update.callback_query) await onCallback(env, update.callback_query);
         else if (update.message) await onText(env, update.message);
-      } catch {}
+      } catch (e) {
+        return json({ ok: false, err: String(e) }, 500);
+      }
       return json({ ok: true });
     }
 
@@ -603,7 +625,7 @@ export default {
     }
 
     if (path === "/catalog") {
-      const payload = await verify(url.searchParams.get("t"));
+      const payload = await verify(env, url.searchParams.get("t"));
       if (!payload) return json({ ok: false, reason: "session" }, 401);
       const list = payload.tier === "master" ? ALL : PACKS[payload.tier] || [];
       return json({ ok: true, tier: payload.tier, packages: list });
@@ -626,7 +648,7 @@ export default {
         if (declared !== "master" && declared !== tier) return json({ ok: false, reason: "tier_mismatch" }, 403);
 
         if (declared !== "master") {
-          const out = await validate(env, { key, hwid }, request);
+          const out = await validate(env, { key, hwid });
           const data = await out.json();
           if (!data.ok) return json({ ok: false, reason: data.reason }, 401);
         }
@@ -634,7 +656,7 @@ export default {
       }
 
       const exp = Math.floor(Date.now() / 1000) + TTL;
-      const token = await sign({ tier, hwid, exp });
+      const token = await sign(env, { tier, hwid, exp });
       return json({ ok: true, token, tier, exp });
     }
 
@@ -642,7 +664,7 @@ export default {
       const name = path.slice(5).replace(/\.3106$/, "");
       if (!/^[a-z0-9_]+$/.test(name)) return json({ ok: false, reason: "name" }, 400);
 
-      const payload = await verify(url.searchParams.get("t"));
+      const payload = await verify(env, url.searchParams.get("t"));
       if (!payload) return json({ ok: false, reason: "session" }, 401);
 
       const hwid = url.searchParams.get("h");
