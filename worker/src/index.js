@@ -195,13 +195,13 @@ function contactRow() {
   return [{ text: "📞 Contacto", url: CONTACT }];
 }
 
-function durRow(tier, free) {
+function durRow(tier, free, allowPerm) {
   const unit = free ? "h" : "d";
   const items = free ? [1, 3, 6, 12, 24] : [1, 7, 15, 30];
   const row = items.map((n) => ({ text: `${n} ${unit}`, callback_data: `g:${tier}:${n}${unit}` }));
   const rows = [];
   for (let i = 0; i < row.length; i += 3) rows.push(row.slice(i, i + 3));
-  if (!free) rows.push([{ text: "♾ Permanente", callback_data: `g:${tier}:0d` }]);
+  if (!free && allowPerm) rows.push([{ text: "♾ Permanente", callback_data: `g:${tier}:0d` }]);
   rows.push(backRow(free ? "f" : "g"));
   return kb(rows);
 }
@@ -252,7 +252,7 @@ function adminKb() {
 function resellerKb() {
   return kb([
     [{ text: "🔑 Generar key", callback_data: "g" }, { text: "📋 Keys", callback_data: "k:0" }],
-    [{ text: "🔍 Buscar key", callback_data: "search" }],
+    [{ text: "🆓 Key gratis", callback_data: "f" }, { text: "🔍 Buscar key", callback_data: "search" }],
     contactRow()
   ]);
 }
@@ -316,9 +316,23 @@ async function revDetail(env, chat, mid, id) {
   if (!raw) return edit(env, chat, mid, "No existe.", kb([backRow("rev")]));
   const info = JSON.parse(raw);
   return edit(env, chat, mid, `👤 <code>${id}</code>\nRestante: ${left(info.exp)}`, kb([
+    [{ text: "🚫 Banear keys", callback_data: `rvb:${id}` }],
     [{ text: "🗑 Quitar", callback_data: `rvx:${id}` }],
     backRow("rev")
   ]));
+}
+
+async function banKeys(env, id) {
+  const list = await env.KEYS_KV.list({ limit: 1000, prefix: "VEEX-" });
+  let n = 0;
+  for (const entry of list.keys) {
+    const info = await readKey(env, entry.name);
+    if (!info) continue;
+    if (String(info.by) !== String(id)) continue;
+    await env.KEYS_KV.delete(entry.name);
+    n++;
+  }
+  return n;
 }
 
 // ---------- handlers ----------
@@ -342,7 +356,10 @@ async function onCallback(env, cq) {
         backRow("m")
       ]));
     }
-    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow(a, false));
+    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow(a, false, r === "admin"));
+    if (b === "0d" && r !== "admin") {
+      return edit(env, chat, mid, "Permanente solo admin.", kb([backRow("g")]));
+    }
     const ms = b === "0d" ? 0 : parseInt(b, 10) * 86400000;
     const key = await createKey(env, a, ms ? Date.now() + ms : 0, false, chat);
     return edit(env, chat, mid, `✅ <code>${key}</code>\n${a} · ${ms ? left(Date.now() + ms) : "permanente"}`, kb([
@@ -352,14 +369,20 @@ async function onCallback(env, cq) {
   }
 
   if (head === "f") {
-    if (r !== "admin") return edit(env, chat, mid, "Solo admin.", kb([backRow("m")]));
+    if (r !== "admin") {
+      const key = await createKey(env, "basic", Date.now() + 7200000, true, chat);
+      return edit(env, chat, mid, `🆓 <code>${key}</code>\nbasic · 2h · multidispositivo`, kb([
+        [{ text: "📋 Keys", callback_data: "k:0" }],
+        backRow("m")
+      ]));
+    }
     if (!a) {
       return edit(env, chat, mid, "Key gratis, plan:", kb([
         [{ text: "Basic", callback_data: "f:basic" }, { text: "Premium", callback_data: "f:premium" }],
         backRow("m")
       ]));
     }
-    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow(a, true));
+    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow(a, true, true));
     const ms = parseInt(b, 10) * 3600000;
     const key = await createKey(env, a, Date.now() + ms, true, chat);
     return edit(env, chat, mid, `🆓 <code>${key}</code>\n${a} · ${b} · multidispositivo`, kb([
@@ -403,6 +426,11 @@ async function onCallback(env, cq) {
   }
 
   if (head === "rv") return revDetail(env, chat, mid, a);
+
+  if (head === "rvb") {
+    const n = await banKeys(env, a);
+    return edit(env, chat, mid, `🚫 ${n} keys baneadas de <code>${a}</code>`, kb([backRow("rev")]));
+  }
 
   if (head === "rvx") {
     await env.KEYS_KV.delete(`res:${a}`);
