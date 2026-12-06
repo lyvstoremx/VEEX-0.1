@@ -7,6 +7,7 @@ const RAW =
 
 const APP_SECRET = "VEEX-APP-K3X9";
 const GATE_SECRET = "veeex-gate-2026-lyvstoremx-9f3a";
+const ADMIN = "veeex-import-2026-levi";
 const TTL = 60 * 60 * 24;
 const MASTER = "LEVIADMIN2004";
 
@@ -30,6 +31,8 @@ const PACKS = {
     "holo_pj_x_cian", "holo_pj_x_rosamorado"
   ]
 };
+
+const ALL = [...new Set(Object.values(PACKS).flat())];
 
 const enc = new TextEncoder();
 
@@ -90,8 +93,16 @@ function allows(tier, name) {
   return (PACKS[tier] || []).includes(name);
 }
 
+async function store(env, name) {
+  const cached = await env.PACKS_KV.get(name, "arrayBuffer");
+  if (cached) return cached;
+  const res = await fetch(`${RAW}/${name}.3106`);
+  if (!res.ok) return null;
+  return res.arrayBuffer();
+}
+
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -110,11 +121,41 @@ export default {
       });
     }
 
+    if (path === "/admin/import") {
+      if (url.searchParams.get("s") !== ADMIN) return json({ ok: false, reason: "auth" }, 401);
+      const done = [];
+      const failed = [];
+      for (const name of ALL) {
+        try {
+          const res = await fetch(`${RAW}/${name}.3106`);
+          if (!res.ok) { failed.push(name); continue; }
+          const buf = await res.arrayBuffer();
+          await env.PACKS_KV.put(name, buf);
+          done.push(name);
+        } catch {
+          failed.push(name);
+        }
+      }
+      return json({ ok: true, imported: done.length, failed });
+    }
+
+    if (path === "/admin/stats") {
+      if (url.searchParams.get("s") !== ADMIN) return json({ ok: false, reason: "auth" }, 401);
+      const list = await env.PACKS_KV.list({ limit: 100 });
+      return json({ ok: true, count: list.keys.length, keys: list.keys.map((k) => k.name) });
+    }
+
+    if (path === "/admin/clear") {
+      if (url.searchParams.get("s") !== ADMIN) return json({ ok: false, reason: "auth" }, 401);
+      const list = await env.PACKS_KV.list({ limit: 100 });
+      for (const k of list.keys) await env.PACKS_KV.delete(k.name);
+      return json({ ok: true, removed: list.keys.length });
+    }
+
     if (path === "/catalog") {
-      const token = url.searchParams.get("t");
-      const payload = await verify(token);
+      const payload = await verify(url.searchParams.get("t"));
       if (!payload) return json({ ok: false, reason: "session" }, 401);
-      const list = payload.tier === "master" ? [...new Set(Object.values(PACKS).flat())] : PACKS[payload.tier] || [];
+      const list = payload.tier === "master" ? ALL : PACKS[payload.tier] || [];
       return json({ ok: true, tier: payload.tier, packages: list });
     }
 
@@ -167,10 +208,10 @@ export default {
 
       if (!allows(payload.tier, name)) return json({ ok: false, reason: "plan" }, 403);
 
-      const res = await fetch(`${RAW}/${name}.3106`);
-      if (!res.ok) return json({ ok: false, reason: "missing" }, 404);
+      const buf = await store(env, name);
+      if (!buf) return json({ ok: false, reason: "missing" }, 404);
 
-      return new Response(res.body, {
+      return new Response(buf, {
         headers: {
           "content-type": "application/octet-stream",
           "cache-control": "private, max-age=86400"
