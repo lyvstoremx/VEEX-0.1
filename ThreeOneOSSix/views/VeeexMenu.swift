@@ -621,8 +621,8 @@ enum VeeexState {
 // MARK: - Servidor
 
 enum VeeexAuth {
-    static let endpoint = URL(string: "https://veeex-keys.lyvstoremxweb.workers.dev/validate")!
-    static let adminEndpoint = "https://veeex-keys.lyvstoremxweb.workers.dev/admin"
+    static let endpoint = URL(string: "https://veeex-gate.lyvstoremxweb.workers.dev/validate")!
+    static let adminEndpoint = "https://veeex-gate.lyvstoremxweb.workers.dev/admin"
     private static let secretParts = ["VEEX-A", "PP-K3", "X9"]
     static var appSecret: String { secretParts.joined() }
     static let appVersion = "5"
@@ -1565,6 +1565,11 @@ struct VeeexRootView: View {
 
         guard !storedKey.isEmpty else {
             _ = await VeeexGate.open(key: "", tier: current)
+            return
+        }
+
+        if VeeexKey.isMaster(storedKey) {
+            _ = await VeeexGate.open(key: storedKey, tier: current)
             return
         }
 
