@@ -400,7 +400,7 @@ enum VeeexHWID {
 // MARK: - Estado remoto
 
 enum VeeexState {
-    static let base = "https://veeex-keys.lyvstoremxweb.workers.dev/state"
+    static let base = "https://veeex-gate.lyvstoremxweb.workers.dev/state"
     static let defaultMessage = "Estamos actualizando VEEX. Vuelve en un rato."
 
     struct Info {
@@ -629,7 +629,7 @@ enum VeeexError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingPackage(let name):
-            return "Falta el parche \(name) dentro de la app."
+            return "Falta el parche \(name) en el teléfono."
         case .nothingSelected:
             return "Selecciona al menos una opción."
         }
@@ -641,7 +641,6 @@ enum VeeexError: LocalizedError {
 enum VeeexComposer {
     static let packagePassword = "9"
     static let projectID = UUID(uuidString: "5A9C41E7-2D63-4F10-9B84-7C1E2A3D4F60")!
-    static let folder = "Patches"
     private static var prewarmed = false
 
     static var allPackageNames: [String] {
@@ -656,15 +655,12 @@ enum VeeexComposer {
     }
 
     static func has(_ name: String) -> Bool {
-        Bundle.main.url(forResource: name, withExtension: "3106", subdirectory: folder) != nil
+        VeeexPackages.has(name)
     }
 
     static func packageURL(_ name: String) throws -> URL {
-        guard let url = Bundle.main.url(
-            forResource: name,
-            withExtension: "3106",
-            subdirectory: folder
-        ) else {
+        let url = VeeexPackages.fileURL(name)
+        guard FileManager.default.fileExists(atPath: url.path) else {
             throw VeeexError.missingPackage(name)
         }
         return url
@@ -1269,7 +1265,9 @@ struct VeeexRootView: View {
     private var activeTint: Color { tier?.palette.accent ?? VeeexTheme.accent }
 
     private func unlocked(_ tier: VeeexTier) -> Bool {
-        VeeexKey.isActive(storedKey, expiry: expiryStamp, tier: tier)
+        guard VeeexGate.valid else { return false }
+        guard tier.requiresKey else { return true }
+        return VeeexKey.isActive(storedKey, expiry: expiryStamp, tier: tier)
     }
 
     var body: some View {
@@ -1298,7 +1296,7 @@ struct VeeexRootView: View {
                 VeeexTierPickerView(
                     onPick: { picked in
                         tierRaw = picked.rawValue
-                        if picked.requiresKey && !unlocked(picked) {
+                        if !unlocked(picked) {
                             showKeyScreen = true
                         }
                         VeeexSound.play("on")
@@ -1349,9 +1347,6 @@ struct VeeexRootView: View {
     private func boot() async {
         VeeexSound.play("voz.bienvenida", fallback: false)
         let info = await VeeexState.fetch()
-        if VeeexSupport.isSupported {
-            Task.detached(priority: .utility) { VeeexComposer.prewarm() }
-        }
         try? await Task.sleep(nanoseconds: 2_200_000_000)
         withAnimation(.easeInOut(duration: 0.35)) { showSplash = false }
         if let info {
@@ -1374,15 +1369,26 @@ struct VeeexRootView: View {
     }
 
     private func revalidate() async {
-        guard !storedKey.isEmpty else { return }
+        guard let current = tier else { return }
+
+        guard !storedKey.isEmpty else {
+            _ = await VeeexGate.open(key: "", tier: current)
+            return
+        }
+
         let outcome = await VeeexAuth.check(storedKey)
-        await MainActor.run {
-            if outcome.ok {
-                if let expiry = outcome.expiresAt { expiryStamp = expiry }
-            } else if outcome.message != "Sin conexión" && outcome.message != "Actualiza VEEX" {
-                delete()
-                if tier?.requiresKey == true { showKeyScreen = true }
+        if outcome.ok {
+            if let expiry = outcome.expiresAt {
+                await MainActor.run { expiryStamp = expiry }
             }
+            _ = await VeeexGate.open(key: storedKey, tier: current)
+            return
+        }
+
+        guard outcome.message != "Sin conexión", outcome.message != "Actualiza VEEX" else { return }
+        await MainActor.run {
+            delete()
+            if current.requiresKey { showKeyScreen = true }
         }
     }
 
@@ -1395,6 +1401,7 @@ struct VeeexRootView: View {
     private func delete() {
         storedKey = ""
         expiryStamp = 0
+        VeeexGate.clear()
     }
 
     private func enter() {
@@ -1403,6 +1410,7 @@ struct VeeexRootView: View {
 
     private func signOut() {
         delete()
+        VeeexPackages.clear()
         tierRaw = ""
         game = nil
         showKeyScreen = false
@@ -1500,18 +1508,28 @@ struct VeeexKeyView: View {
                 .foregroundStyle(VeeexTheme.textSecondary)
                 .multilineTextAlignment(.center)
 
-            Button(action: onEnter) {
-                Text("ENTRAR")
-                    .font(.system(size: 14, weight: .black))
-                    .tracking(2)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(palette.chrome)
-                    .foregroundStyle(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: palette.accent.opacity(0.6), radius: 16)
+            if let error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(VeeexTheme.bad)
+            }
+
+            Button(action: openFree) {
+                HStack(spacing: 8) {
+                    if busy { ProgressView().tint(.black) }
+                    Text("ENTRAR")
+                        .font(.system(size: 14, weight: .black))
+                        .tracking(2)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(palette.chrome)
+                .foregroundStyle(.black)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .shadow(color: palette.accent.opacity(0.6), radius: 16)
             }
             .buttonStyle(.plain)
+            .disabled(busy)
         }
         .padding(16)
         .background(VeeexTheme.surface)
@@ -1557,20 +1575,31 @@ struct VeeexKeyView: View {
                 Spacer()
             }
 
+            if let error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(VeeexTheme.bad)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             HStack(spacing: 10) {
                 if storedActive {
-                    Button(action: onEnter) {
-                        Text("ENTRAR")
-                            .font(.system(size: 14, weight: .black))
-                            .tracking(2)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(palette.chrome)
-                            .foregroundStyle(.black)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .shadow(color: palette.accent.opacity(0.6), radius: 16)
+                    Button(action: openStored) {
+                        HStack(spacing: 8) {
+                            if busy { ProgressView().tint(.black) }
+                            Text("ENTRAR")
+                                .font(.system(size: 14, weight: .black))
+                                .tracking(2)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(palette.chrome)
+                        .foregroundStyle(.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .shadow(color: palette.accent.opacity(0.6), radius: 16)
                     }
                     .buttonStyle(.plain)
+                    .disabled(busy)
                 }
 
                 Button(action: onDelete) {
@@ -1670,6 +1699,40 @@ struct VeeexKeyView: View {
         }
     }
 
+    private func openFree() {
+        busy = true
+        error = nil
+        Task {
+            let reply = await VeeexGate.open(key: "", tier: .free)
+            await MainActor.run {
+                busy = false
+                if reply.ok {
+                    onEnter()
+                } else {
+                    error = reply.message
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                }
+            }
+        }
+    }
+
+    private func openStored() {
+        busy = true
+        error = nil
+        Task {
+            let reply = await VeeexGate.open(key: storedKey, tier: tier)
+            await MainActor.run {
+                busy = false
+                if reply.ok {
+                    onEnter()
+                } else {
+                    error = reply.message
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                }
+            }
+        }
+    }
+
     private func save() {
         let value = VeeexKey.normalize(key)
 
@@ -1689,12 +1752,22 @@ struct VeeexKeyView: View {
         error = nil
         Task {
             let outcome = await VeeexAuth.check(value)
+            guard outcome.ok else {
+                await MainActor.run {
+                    busy = false
+                    error = outcome.message
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                }
+                return
+            }
+
+            let reply = await VeeexGate.open(key: value, tier: tier)
             await MainActor.run {
                 busy = false
-                if outcome.ok {
+                if reply.ok {
                     onSave(value, outcome.expiresAt ?? 0)
                 } else {
-                    error = outcome.message
+                    error = reply.message
                     UINotificationFeedbackGenerator().notificationOccurred(.error)
                 }
             }
@@ -1979,6 +2052,9 @@ struct VeeexMenuView: View {
     @State private var removing = false
     @State private var glow = false
 
+    @State private var loading = true
+    @State private var loadError: String?
+
     private var palette: VeeexPalette { tier.palette }
     private var aim: VeeexAim? { VeeexAim(rawValue: aimRaw) }
 
@@ -2022,47 +2098,54 @@ struct VeeexMenuView: View {
                     header
                     profileCard
                     statusBar
-                    tabBar
 
-                    VeeexSection(title: tab.title, subtitle: tab.subtitle, tint: palette.accent) {
-                        switch tab {
-                        case .armas:
-                            ForEach(armasNames, id: \.self) { name in
-                                holoRow(name, "Armas " + VeeexCatalog.label(for: name),
-                                        VeeexCatalog.tint(for: name), weapon: true)
-                            }
-                        case .personaje:
-                            ForEach(pjNames, id: \.self) { name in
-                                holoRow(name, "Personaje " + VeeexCatalog.label(for: name),
-                                        VeeexCatalog.tint(for: name), weapon: false)
-                            }
-                        case .aim:
-                            ForEach(aims(antena: false)) { option in
-                                aimRow(option)
-                            }
-                        case .antena:
-                            ForEach(aims(antena: true)) { option in
-                                aimRow(option)
-                            }
-                        }
+                    if let loadError {
+                        errorCard(loadError)
                     }
 
-                    if hasSelection {
-                        Button(action: clearAll) {
-                            Text("QUITAR TODO")
-                                .font(.system(size: 12, weight: .black))
-                                .tracking(1.6)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
-                                .background(VeeexTheme.surface)
-                                .foregroundStyle(VeeexTheme.silver)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .stroke(VeeexTheme.bad.opacity(0.6), lineWidth: 1)
-                                )
+                    if !loading {
+                        tabBar
+
+                        VeeexSection(title: tab.title, subtitle: tab.subtitle, tint: palette.accent) {
+                            switch tab {
+                            case .armas:
+                                ForEach(armasNames, id: \.self) { name in
+                                    holoRow(name, "Armas " + VeeexCatalog.label(for: name),
+                                            VeeexCatalog.tint(for: name), weapon: true)
+                                }
+                            case .personaje:
+                                ForEach(pjNames, id: \.self) { name in
+                                    holoRow(name, "Personaje " + VeeexCatalog.label(for: name),
+                                            VeeexCatalog.tint(for: name), weapon: false)
+                                }
+                            case .aim:
+                                ForEach(aims(antena: false)) { option in
+                                    aimRow(option)
+                                }
+                            case .antena:
+                                ForEach(aims(antena: true)) { option in
+                                    aimRow(option)
+                                }
+                            }
                         }
-                        .buttonStyle(.plain)
+
+                        if hasSelection {
+                            Button(action: clearAll) {
+                                Text("QUITAR TODO")
+                                    .font(.system(size: 12, weight: .black))
+                                    .tracking(1.6)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 13)
+                                    .background(VeeexTheme.surface)
+                                    .foregroundStyle(VeeexTheme.silver)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .stroke(VeeexTheme.bad.opacity(0.6), lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
 
                     VeeexContacts(tint: palette.accent, edge: palette.edge)
@@ -2079,15 +2162,15 @@ struct VeeexMenuView: View {
             .overlay(alignment: .top) {
                 if showDone { doneBadge }
             }
+            .overlay {
+                if loading { loadingCover }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) { dock }
             .onAppear {
-                applied = VeeexRunner.activeReceipt() != nil
-                if !availableTabs.contains(tab) {
-                    tab = availableTabs.first ?? .armas
-                }
                 withAnimation(.easeInOut(duration: 1.9).repeatForever(autoreverses: true)) {
                     glow = true
                 }
+                Task { await loadPackages() }
             }
             .alert("Un parche por grupo", isPresented: Binding(
                 get: { conflict != nil },
@@ -2130,6 +2213,96 @@ struct VeeexMenuView: View {
                     onSignOut()
                 })
             }
+        }
+    }
+
+    private var loadingCover: some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView()
+                    .tint(palette.accent)
+                    .scaleEffect(1.2)
+                Text("PREPARANDO PARCHES…")
+                    .font(.system(size: 10, weight: .black))
+                    .tracking(1.6)
+                    .foregroundStyle(palette.accent)
+            }
+            .padding(.horizontal, 26)
+            .padding(.vertical, 22)
+            .background(VeeexTheme.surfaceHigh.opacity(0.96))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(palette.accent.opacity(0.6), lineWidth: 1)
+            )
+        }
+    }
+
+    private func errorCard(_ message: String) -> some View {
+        VStack(spacing: 10) {
+            Text(message)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(VeeexTheme.bad)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                Button {
+                    Task { await loadPackages() }
+                } label: {
+                    Text("REINTENTAR")
+                        .font(.system(size: 11, weight: .black))
+                        .tracking(1.2)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(palette.accent.opacity(0.18))
+                        .foregroundStyle(palette.accent)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onSettings) {
+                    Text("VOLVER A ENTRAR")
+                        .font(.system(size: 11, weight: .black))
+                        .tracking(1.2)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(VeeexTheme.surfaceHigh)
+                        .foregroundStyle(VeeexTheme.silver)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .background(VeeexTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(VeeexTheme.bad.opacity(0.5), lineWidth: 1)
+        )
+    }
+
+    private func loadPackages() async {
+        loading = true
+        loadError = nil
+
+        do {
+            if !VeeexGate.valid {
+                let reply = await VeeexGate.open(key: storedKey, tier: tier)
+                guard reply.ok else { throw VeeexNetError.session }
+            }
+            try await VeeexPackages.sync(tier: tier)
+        } catch {
+            loadError = error.localizedDescription
+        }
+
+        loading = false
+        applied = VeeexRunner.activeReceipt() != nil
+        if !availableTabs.contains(tab) {
+            tab = availableTabs.first ?? .armas
+        }
+        if loadError == nil {
+            Task.detached(priority: .utility) { VeeexComposer.prewarm() }
         }
     }
 
