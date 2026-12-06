@@ -18,11 +18,18 @@ jobs:
 
       - name: Normalize app icon
         run: |
-          find ThreeOneOSSix/Assets.xcassets/AppIcon.appiconset -name '*.png' | while IFS= read -r ICON; do
-            sips -z 1024 1024 "$ICON" --out "$ICON" >/dev/null
-            sips -s format png "$ICON" --out "$ICON" >/dev/null
-            echo "icono normalizado: $ICON"
+          set -e
+          DIR="ThreeOneOSSix/Assets.xcassets/AppIcon.appiconset"
+          echo "antes:"
+          ls -la "$DIR"
+          for ICON in "$DIR"/*.png "$DIR"/*.PNG; do
+            [ -e "$ICON" ] || continue
+            sips -s format jpeg -z 1024 1024 "$ICON" --out "$DIR/tmp.jpg" >/dev/null
+            sips -s format png "$DIR/tmp.jpg" --out "$ICON" >/dev/null
+            echo "normalizado (sin alfa, 1024x1024): $ICON"
+            sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON"
           done
+          rm -f "$DIR/tmp.jpg"
 
       - name: Show Xcode and scheme
         run: |
@@ -45,7 +52,7 @@ jobs:
         if: failure()
         run: |
           echo "===== LINEAS DE ERROR ====="
-          grep -nE "error:|fatal error:|failed with a nonzero exit code" build.log \
+          grep -nE "error:|fatal error:|failed with a nonzero exit code|actool|The app icon set|has an unassigned child|alpha channel" build.log \
             | head -60 \
             | while IFS= read -r line; do echo "::error::$line"; done
           echo "===== ULTIMAS 80 LINEAS DEL LOG ====="
