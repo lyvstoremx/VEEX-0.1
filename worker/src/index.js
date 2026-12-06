@@ -1,8 +1,5 @@
 // VEEX gate — sesión, keys, bot de admin y entrega de parches
 
-const RAW =
-  "https://raw.githubusercontent.com/lyvstoremx/VEEX-0.1/main/ThreeOneOSSix/Resources/Patches";
-
 const APP_SECRET = "VEEX-APP-K3X9";
 const GATE_FALLBACK = "veeex-gate-2026-lyvstoremx-9f3a";
 const TTL = 60 * 60 * 24;
@@ -105,10 +102,7 @@ function adminOk(url, env) {
 
 async function store(env, name) {
   const cached = await env.PACKS_KV.get(name, "arrayBuffer");
-  if (cached) return cached;
-  const res = await fetch(`${RAW}/${name}.3106`);
-  if (!res.ok) return null;
-  return res.arrayBuffer();
+  return cached || null;
 }
 
 // ---------- keys ----------
@@ -249,7 +243,8 @@ function adminKb() {
     [{ text: "🔍 Buscar key", callback_data: "search" }, { text: "🛡 Master", callback_data: "master" }],
     [{ text: "👥 Revendedores", callback_data: "rev" }, { text: "➕ Días a todas", callback_data: "dy" }],
     [{ text: "🆓 Key gratis", callback_data: "f" }, { text: "📊 Stats", callback_data: "stats" }],
-    [{ text: "⏸ Pausar app", callback_data: "pause" }, { text: "✏️ Mensaje de pausa", callback_data: "msg" }],
+    [{ text: "📦 Subir parche", callback_data: "up" }, { text: "⏸ Pausar app", callback_data: "pause" }],
+    [{ text: "✏️ Mensaje de pausa", callback_data: "msg" }],
     contactRow()
   ]);
 }
@@ -448,8 +443,15 @@ async function onCallback(env, cq) {
       if (!info.exp || info.exp > Date.now()) alive++;
     }
     const revs = await env.KEYS_KV.list({ limit: 1000, prefix: "res:" });
+    const packs = await env.PACKS_KV.list({ limit: 100 });
     return edit(env, chat, mid,
-      `📊 Total: ${list.keys.length}\nActivas: ${alive}\nBasic: ${basic}\nPremium: ${premium}\nGratis: ${free}\nRevendedores: ${revs.keys.length}`,
+      `📊 Total: ${list.keys.length}\nActivas: ${alive}\nBasic: ${basic}\nPremium: ${premium}\nGratis: ${free}\nRevendedores: ${revs.keys.length}\nParches: ${packs.keys.length}`,
+      kb([backRow("m")]));
+  }
+
+  if (data === "up") {
+    return edit(env, chat, mid,
+      "Manda el archivo <code>.3106</code> como documento. El nombre del archivo es el nombre del parche, sin la extensión.",
       kb([backRow("m")]));
   }
 
@@ -466,6 +468,33 @@ async function onCallback(env, cq) {
     await env.KEYS_KV.put(`sess:${chat}`, "msg");
     return edit(env, chat, mid, "Manda el mensaje de pausa.", kb([backRow("m")]));
   }
+}
+
+async function onDocument(env, msg) {
+  const chat = msg.chat.id;
+  if ((await role(env, chat)) !== "admin") return;
+  const doc = msg.document || {};
+  const fileName = (doc.file_name || "").toLowerCase();
+  if (!fileName.endsWith(".3106")) {
+    return send(env, chat, "Manda un archivo <code>.3106</code>.", kb([backRow("m")]));
+  }
+  const name = fileName.slice(0, -5).replace(/[^a-z0-9_]/g, "");
+  if (!name) return send(env, chat, "Nombre inválido.", kb([backRow("m")]));
+
+  const info = await tg(env, "getFile", { file_id: doc.file_id });
+  const path = info && info.result && info.result.file_path;
+  if (!path) return send(env, chat, "No pude bajar el archivo.", kb([backRow("m")]));
+
+  const res = await fetch(
+    `https://api.telegram.org/file/bot${env.BOT_TOKEN || TOKEN_FALLBACK}/${path}`
+  );
+  if (!res.ok) return send(env, chat, "Falló la descarga.", kb([backRow("m")]));
+
+  const buf = await res.arrayBuffer();
+  await env.PACKS_KV.put(name, buf);
+  return send(env, chat,
+    `✅ <code>${name}</code> · ${(buf.byteLength / 1024).toFixed(0)} KB`,
+    kb([backRow("m")]));
 }
 
 async function onText(env, msg) {
@@ -587,28 +616,12 @@ export default {
       try { update = await request.json(); } catch { return json({ ok: true }); }
       try {
         if (update.callback_query) await onCallback(env, update.callback_query);
+        else if (update.message && update.message.document) await onDocument(env, update.message);
         else if (update.message) await onText(env, update.message);
       } catch (e) {
         return json({ ok: false, err: String(e) }, 500);
       }
       return json({ ok: true });
-    }
-
-    if (path === "/admin/import") {
-      if (!adminOk(url, env)) return json({ ok: false, reason: "auth" }, 401);
-      const done = [];
-      const failed = [];
-      for (const name of ALL) {
-        try {
-          const res = await fetch(`${RAW}/${name}.3106`);
-          if (!res.ok) { failed.push(name); continue; }
-          await env.PACKS_KV.put(name, await res.arrayBuffer());
-          done.push(name);
-        } catch {
-          failed.push(name);
-        }
-      }
-      return json({ ok: true, imported: done.length, failed });
     }
 
     if (path === "/admin/stats") {
