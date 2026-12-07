@@ -545,8 +545,7 @@ enum VeeexHWID {
     static var value: String {
         let base = storedUUID() ?? createUUID()
         let vendor = UIDevice.current.identifierForVendor?.uuidString ?? ""
-        let raw = [base, vendor, AppInfo.machineName, UIDevice.current.systemVersion]
-            .joined(separator: "|")
+        let raw = [base, vendor, AppInfo.machineName].joined(separator: "|")
         let digest = SHA256.hash(data: Data(raw.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
     }
@@ -735,6 +734,7 @@ enum VeeexKey {
         if tier == .free { return true }
         if isMaster(raw) { return true }
         guard isValidFormat(raw), self.tier(of: raw) == tier else { return false }
+        if expiry <= 0 { return true }
         return expiry > Date().timeIntervalSince1970
     }
 
