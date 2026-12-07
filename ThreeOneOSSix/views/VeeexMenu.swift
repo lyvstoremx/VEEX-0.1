@@ -102,6 +102,7 @@ enum VeeexGate {
         request.httpMethod = "POST"
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue(VeeexAuth.appVersion, forHTTPHeaderField: "x-app-version")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
             "key": VeeexKey.normalize(key),
             "hwid": VeeexHWID.value,
@@ -946,6 +947,7 @@ enum VeeexRunner {
     }
 
     static func apply(aim: VeeexAim?, holos: Set<String>, game: VeeexGame) throws {
+        guard VeeexGate.valid else { throw VeeexNetError.session }
         if let receipt = activeReceipt() { try restore(receipt) }
         let project = try VeeexComposer.build(aim: aim, holos: holos, game: game)
         _ = try DevicePatchService.apply(project: project)
@@ -2850,6 +2852,20 @@ struct VeeexMenuView: View {
         }
         syncing = true
         errorText = nil
+
+        if !VeeexGate.valid {
+            let reply = await VeeexGate.open(key: storedKey, tier: tier)
+            if !reply.ok {
+                if reply.message != "Sin conexión" {
+                    VeeexPackages.clear()
+                    applied = false
+                }
+                errorText = reply.message
+                syncing = false
+                return
+            }
+        }
+
         do {
             if hasSelection {
                 let a = aim
