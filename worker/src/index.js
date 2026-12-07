@@ -25,7 +25,7 @@ const PACKS = {
     ...AIMS,
     "holo_armas_negro", "holo_armas_robo_rojo", "holo_armas_robo_azul",
     "holo_armas_x_cian", "holo_armas_x_rosamorado",
-    "holo_pj_negro", "holo_pj_rojo", "holo_pj_robo_azul",
+    "holo_pj_negro", "holo_pj_robo_rojo", "holo_pj_robo_azul",
     "holo_pj_x_cian", "holo_pj_x_rosamorado"
   ]
 };
