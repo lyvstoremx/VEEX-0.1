@@ -33,6 +33,8 @@ const PACKS = {
 const ALL = [...new Set(Object.values(PACKS).flat())];
 const enc = new TextEncoder();
 
+const masterOf = (env) => (env.MASTER || MASTER).trim().toUpperCase();
+
 function b64url(bytes) {
   let s = "";
   for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
@@ -78,9 +80,9 @@ const json = (data, status = 200) =>
     headers: { "content-type": "application/json", "cache-control": "no-store" }
   });
 
-function tierOf(k) {
+function tierOf(k, env) {
   const v = (k || "").trim().toUpperCase();
-  if (v === MASTER) return "master";
+  if (v === masterOf(env)) return "master";
   if (v.startsWith("VEEX-BASIC-")) return "basic";
   if (v.startsWith("VEEX-PREMIUM-")) return "premium";
   return null;
@@ -93,7 +95,7 @@ function allows(tier, name) {
 
 function adminOk(url, env) {
   const given = url.searchParams.get("s") || "";
-  const secret = env.ADMIN || "";
+  const secret = env.ADMIN || masterOf(env);
   if (!given || !secret || given.length !== secret.length) return false;
   let diff = 0;
   for (let i = 0; i < secret.length; i++) diff |= given.charCodeAt(i) ^ secret.charCodeAt(i);
@@ -101,8 +103,7 @@ function adminOk(url, env) {
 }
 
 async function store(env, name) {
-  const cached = await env.PACKS_KV.get(name, "arrayBuffer");
-  return cached || null;
+  return (await env.PACKS_KV.get(name, "arrayBuffer")) || null;
 }
 
 // ---------- keys ----------
@@ -123,13 +124,16 @@ function newKey(tier) {
     : `VEEX-PREMIUM-${block(4)}-${block(4)}-${block(4)}`;
 }
 
-async function createKey(env, tier, exp, multi, by) {
+async function createKey(env, tier, exp, multi, by, free = false) {
   let key = newKey(tier);
   for (let i = 0; i < 5; i++) {
     if (!(await env.KEYS_KV.get(key))) break;
     key = newKey(tier);
   }
-  await env.KEYS_KV.put(key, JSON.stringify({ tier, exp, hwid: "", multi, by, at: Date.now() }));
+  await env.KEYS_KV.put(
+    key,
+    JSON.stringify({ tier, exp, hwid: "", multi, free, by, at: Date.now() })
+  );
   return key;
 }
 
@@ -155,6 +159,28 @@ function parseDur(text) {
   const m = /^\s*(\d+)\s*(h|d)\s*$/i.exec(text || "");
   if (!m) return null;
   return Number(m[1]) * (m[2].toLowerCase() === "h" ? 3600000 : 86400000);
+}
+
+// ---------- master ----------
+
+async function masterState(env) {
+  const raw = await env.KEYS_KV.get("master:hwid");
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+async function masterBind(env, hwid) {
+  const st = await masterState(env);
+  if (!st) {
+    await env.KEYS_KV.put("master:hwid", JSON.stringify({ hwid, at: Date.now() }));
+    return { ok: true };
+  }
+  if (st.hwid === hwid) return { ok: true };
+  return { ok: false, reason: "device_mismatch" };
+}
+
+async function masterReset(env) {
+  await env.KEYS_KV.delete("master:hwid");
 }
 
 // ---------- telegram ----------
@@ -195,13 +221,14 @@ function contactRow() {
   return [{ text: "📞 Contacto", url: CONTACT }];
 }
 
-function durRow(tier, free, allowPerm) {
+// prefix: "g" (paga) | "f" (gratis). Las gratis van siempre en horas.
+function durRow(prefix, free, allowPerm) {
   const unit = free ? "h" : "d";
   const items = free ? [1, 3, 6, 12, 24] : [1, 7, 15, 30];
-  const row = items.map((n) => ({ text: `${n} ${unit}`, callback_data: `g:${tier}:${n}${unit}` }));
+  const row = items.map((n) => ({ text: `${n} ${unit}`, callback_data: `${prefix}:${n}${unit}` }));
   const rows = [];
   for (let i = 0; i < row.length; i += 3) rows.push(row.slice(i, i + 3));
-  if (!free && allowPerm) rows.push([{ text: "♾ Permanente", callback_data: `g:${tier}:0d` }]);
+  if (!free && allowPerm) rows.push([{ text: "♾ Permanente", callback_data: "g:0d" }]);
   rows.push(backRow(free ? "f" : "g"));
   return kb(rows);
 }
@@ -303,6 +330,17 @@ async function keysPage(env, chat, mid, page) {
   return edit(env, chat, mid, `Keys: ${keys.length}`, kb(rows));
 }
 
+async function masterScreen(env, chat, mid) {
+  const st = await masterState(env);
+  const rows = [];
+  if (st) rows.push([{ text: "♻️ Reset dispositivo", callback_data: "mres" }]);
+  rows.push(backRow("m"));
+  const text = st
+    ? `🛡 <code>${masterOf(env)}</code>\nAtada a <code>${String(st.hwid).slice(0, 12)}…</code>\n${new Date(st.at).toISOString().slice(0, 16)}`
+    : `🛡 <code>${masterOf(env)}</code>\nLibre: se ata al primer dispositivo que entre.`;
+  return edit(env, chat, mid, text, kb(rows));
+}
+
 async function revList(env, chat, mid) {
   const list = await env.KEYS_KV.list({ limit: 1000, prefix: "res:" });
   const rows = list.keys.map((k) => [{ text: `👤 ${k.name.slice(4)}`, callback_data: `rv:${k.name.slice(4)}` }]);
@@ -314,7 +352,8 @@ async function revList(env, chat, mid) {
 async function revDetail(env, chat, mid, id) {
   const raw = await env.KEYS_KV.get(`res:${id}`);
   if (!raw) return edit(env, chat, mid, "No existe.", kb([backRow("rev")]));
-  const info = JSON.parse(raw);
+  let info = {};
+  try { info = JSON.parse(raw); } catch {}
   return edit(env, chat, mid, `👤 <code>${id}</code>\nRestante: ${left(info.exp)}`, kb([
     [{ text: "🚫 Banear keys", callback_data: `rvb:${id}` }],
     [{ text: "🗑 Quitar", callback_data: `rvx:${id}` }],
@@ -349,6 +388,7 @@ async function onCallback(env, cq) {
 
   if (data === "m") return showMenu(env, chat, mid);
 
+  // key paga
   if (head === "g") {
     if (!a) {
       return edit(env, chat, mid, "Plan de la key:", kb([
@@ -356,11 +396,12 @@ async function onCallback(env, cq) {
         backRow("m")
       ]));
     }
-    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow(a, false, r === "admin"));
+    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow("g", false, r === "admin"));
     if (b === "0d" && r !== "admin") {
       return edit(env, chat, mid, "Permanente solo admin.", kb([backRow("g")]));
     }
-    const ms = b === "0d" ? 0 : parseInt(b, 10) * 86400000;
+    const unit = b.endsWith("h") ? 3600000 : 86400000;
+    const ms = b === "0d" ? 0 : parseInt(b, 10) * unit;
     const key = await createKey(env, a, ms ? Date.now() + ms : 0, false, chat);
     return edit(env, chat, mid, `✅ <code>${key}</code>\n${a} · ${ms ? left(Date.now() + ms) : "permanente"}`, kb([
       [{ text: "📋 Keys", callback_data: "k:0" }],
@@ -368,9 +409,10 @@ async function onCallback(env, cq) {
     ]));
   }
 
+  // key gratis: siempre en horas y multidispositivo
   if (head === "f") {
     if (r !== "admin") {
-      const key = await createKey(env, "basic", Date.now() + 7200000, true, chat);
+      const key = await createKey(env, "basic", Date.now() + 7200000, true, chat, true);
       return edit(env, chat, mid, `🆓 <code>${key}</code>\nbasic · 2h · multidispositivo`, kb([
         [{ text: "📋 Keys", callback_data: "k:0" }],
         backRow("m")
@@ -382,9 +424,9 @@ async function onCallback(env, cq) {
         backRow("m")
       ]));
     }
-    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow(a, true, true));
+    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow("f", true, false));
     const ms = parseInt(b, 10) * 3600000;
-    const key = await createKey(env, a, Date.now() + ms, true, chat);
+    const key = await createKey(env, a, Date.now() + ms, true, chat, true);
     return edit(env, chat, mid, `🆓 <code>${key}</code>\n${a} · ${b} · multidispositivo`, kb([
       [{ text: "📋 Keys", callback_data: "k:0" }],
       backRow("m")
@@ -415,7 +457,14 @@ async function onCallback(env, cq) {
   }
 
   if (data === "master") {
-    return edit(env, chat, mid, `🛡 <code>${MASTER}</code>\nAcceso total, permanente.`, kb([backRow("m")]));
+    if (r !== "admin") return edit(env, chat, mid, "Solo admin.", kb([backRow("m")]));
+    return masterScreen(env, chat, mid);
+  }
+
+  if (data === "mres") {
+    if (r !== "admin") return edit(env, chat, mid, "Solo admin.", kb([backRow("m")]));
+    await masterReset(env);
+    return masterScreen(env, chat, mid);
   }
 
   if (data === "rev") return revList(env, chat, mid);
@@ -467,13 +516,14 @@ async function onCallback(env, cq) {
       const info = await readKey(env, entry.name);
       if (!info) continue;
       if (info.tier === "basic") basic++; else premium++;
-      if (info.multi) free++;
+      if (info.free) free++;
       if (!info.exp || info.exp > Date.now()) alive++;
     }
     const revs = await env.KEYS_KV.list({ limit: 1000, prefix: "res:" });
     const packs = await env.PACKS_KV.list({ limit: 100 });
+    const master = (await masterState(env)) ? "atada" : "libre";
     return edit(env, chat, mid,
-      `📊 Total: ${list.keys.length}\nActivas: ${alive}\nBasic: ${basic}\nPremium: ${premium}\nGratis: ${free}\nRevendedores: ${revs.keys.length}\nParches: ${packs.keys.length}`,
+      `📊 Total: ${list.keys.length}\nActivas: ${alive}\nBasic: ${basic}\nPremium: ${premium}\nGratis: ${free}\nRevendedores: ${revs.keys.length}\nParches: ${packs.keys.length}\nMaster: ${master}`,
       kb([backRow("m")]));
   }
 
@@ -580,8 +630,14 @@ async function validate(env, body) {
   const hwid = (body.hwid || "").trim();
   if (!hwid) return json({ ok: false, reason: "unknown" }, 401);
 
-  const declared = tierOf(key);
-  if (!declared || declared === "master") return json({ ok: false, reason: "unknown" }, 401);
+  const declared = tierOf(key, env);
+  if (!declared) return json({ ok: false, reason: "unknown" }, 401);
+
+  if (declared === "master") {
+    const bound = await masterBind(env, hwid);
+    if (!bound.ok) return json({ ok: false, reason: bound.reason }, 401);
+    return json({ ok: true, expiresAt: 0, permanent: true });
+  }
 
   const info = await readKey(env, key);
   if (!info) return json({ ok: false, reason: "unknown" }, 401);
@@ -593,7 +649,7 @@ async function validate(env, body) {
       await env.KEYS_KV.put(key, JSON.stringify(info));
     }
   }
-  return json({ ok: true, expiresAt: info.exp || 0 });
+  return json({ ok: true, expiresAt: info.exp || 0, permanent: !info.exp });
 }
 
 export default {
@@ -618,7 +674,8 @@ export default {
         probe,
         token: !!env.BOT_TOKEN,
         gate: !!env.GATE_SECRET,
-        admin: env.ADMIN_ID || ADMIN_ID
+        admin: env.ADMIN_ID || ADMIN_ID,
+        master: !!env.MASTER
       });
     }
 
@@ -665,6 +722,12 @@ export default {
       return json({ ok: true, removed: list.keys.length });
     }
 
+    if (path === "/admin/master-reset") {
+      if (!adminOk(url, env)) return json({ ok: false, reason: "auth" }, 401);
+      await masterReset(env);
+      return json({ ok: true });
+    }
+
     if (path === "/catalog") {
       const payload = await verify(env, url.searchParams.get("t"));
       if (!payload) return json({ ok: false, reason: "session" }, 401);
@@ -684,11 +747,14 @@ export default {
       if (!PACKS[tier]) return json({ ok: false, reason: "tier" }, 400);
 
       if (tier !== "free") {
-        const declared = tierOf(key);
+        const declared = tierOf(key, env);
         if (!declared) return json({ ok: false, reason: "unknown" }, 401);
         if (declared !== "master" && declared !== tier) return json({ ok: false, reason: "tier_mismatch" }, 403);
 
-        if (declared !== "master") {
+        if (declared === "master") {
+          const bound = await masterBind(env, hwid);
+          if (!bound.ok) return json({ ok: false, reason: bound.reason }, 401);
+        } else {
           const out = await validate(env, { key, hwid });
           const data = await out.json();
           if (!data.ok) return json({ ok: false, reason: data.reason }, 401);
