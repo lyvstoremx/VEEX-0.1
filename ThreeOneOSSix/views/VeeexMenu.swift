@@ -624,7 +624,7 @@ enum VeeexAuth {
     static let adminEndpoint = "https://veeex-gate.lyvstoremxweb.workers.dev/admin"
     private static let secretParts = ["VEEX-A", "PP-K3", "X9"]
     static var appSecret: String { secretParts.joined() }
-    static let appVersion = "5"
+    static let appVersion = "6"
 
     struct Outcome {
         let ok: Bool
@@ -698,7 +698,7 @@ enum VeeexSupport {
 // MARK: - Keys
 
 enum VeeexKey {
-    private static let masterParts = ["LEVIADM", "IN2004"]
+    private static let masterParts = ["LEVI-9F4", "K-2XQ7-", "R3MZ"]
     static var master: String { masterParts.joined() }
 
     private static let basicPattern = #"^VEEX-BASIC-[A-Z0-9]{4}-[A-Z0-9]{4}_[A-Z0-9]{4}$"#
