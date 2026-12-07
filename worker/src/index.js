@@ -106,6 +106,14 @@ async function store(env, name) {
   return (await env.PACKS_KV.get(name, "arrayBuffer")) || null;
 }
 
+async function versionOk(request, env) {
+  const s = await state(env);
+  const minV = s.minVersion || 0;
+  if (!minV) return true;
+  const ver = Number(request.headers.get("x-app-version") || 0);
+  return ver >= minV;
+}
+
 // ---------- keys ----------
 
 const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -681,7 +689,8 @@ export default {
         gate: !!env.GATE_SECRET,
         admin: env.ADMIN_ID || ADMIN_ID,
         masterEnv: !!env.MASTER,
-        masterTail: masterOf(env).slice(-4)
+        masterTail: masterOf(env).slice(-4),
+        minVersion: (await state(env)).minVersion || 0
       });
     }
 
@@ -693,6 +702,7 @@ export default {
     if (path === "/validate" && request.method === "POST") {
       const secret = request.headers.get("x-app-secret") || "";
       if (secret !== APP_SECRET) return json({ ok: false, reason: "unauthorized" }, 401);
+      if (!(await versionOk(request, env))) return json({ ok: false, reason: "outdated" }, 401);
       let body = {};
       try { body = await request.json(); } catch { return json({ ok: false, reason: "body" }, 400); }
       return validate(env, body);
@@ -742,6 +752,8 @@ export default {
     }
 
     if (path === "/session" && request.method === "POST") {
+      if (!(await versionOk(request, env))) return json({ ok: false, reason: "outdated" }, 401);
+
       let body = {};
       try { body = await request.json(); } catch { return json({ ok: false, reason: "body" }, 400); }
 
@@ -781,7 +793,7 @@ export default {
       if (!payload) return json({ ok: false, reason: "session" }, 401);
 
       const hwid = url.searchParams.get("h");
-      if (hwid && hwid !== payload.hwid) return json({ ok: false, reason: "device" }, 403);
+      if (!hwid || hwid !== payload.hwid) return json({ ok: false, reason: "device" }, 403);
 
       if (!allows(payload.tier, name)) return json({ ok: false, reason: "plan" }, 403);
 
