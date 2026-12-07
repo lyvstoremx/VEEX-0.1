@@ -3,7 +3,7 @@
 const APP_SECRET = "VEEX-APP-K3X9";
 const GATE_FALLBACK = "veeex-gate-2026-lyvstoremx-9f3a";
 const TTL = 60 * 60 * 24;
-const MASTER = "LEVIADMIN2004";
+const MASTER = "LEVI-9F4K-2XQ7-R3MZ";
 const ADMIN_ID = "8426713423";
 const CONTACT = "https://t.me/levibrouh";
 const TOKEN_FALLBACK = "9265451183:AAHJQNFM-HRU9NMPzVqUBAqAH6s600exd3M";
@@ -221,14 +221,19 @@ function contactRow() {
   return [{ text: "📞 Contacto", url: CONTACT }];
 }
 
-// prefix: "g" (paga) | "f" (gratis). Las gratis van siempre en horas.
-function durRow(prefix, free, allowPerm) {
+// prefix: "g" (paga) | "f" (gratis). El callback lleva plan + duración.
+function durRow(prefix, tier, free, allowPerm) {
   const unit = free ? "h" : "d";
   const items = free ? [1, 3, 6, 12, 24] : [1, 7, 15, 30];
-  const row = items.map((n) => ({ text: `${n} ${unit}`, callback_data: `${prefix}:${n}${unit}` }));
+  const row = items.map((n) => ({
+    text: `${n} ${unit}`,
+    callback_data: `${prefix}:${tier}:${n}${unit}`
+  }));
   const rows = [];
   for (let i = 0; i < row.length; i += 3) rows.push(row.slice(i, i + 3));
-  if (!free && allowPerm) rows.push([{ text: "♾ Permanente", callback_data: "g:0d" }]);
+  if (!free && allowPerm) {
+    rows.push([{ text: "♾ Permanente", callback_data: `${prefix}:${tier}:0d` }]);
+  }
   rows.push(backRow(free ? "f" : "g"));
   return kb(rows);
 }
@@ -396,7 +401,7 @@ async function onCallback(env, cq) {
         backRow("m")
       ]));
     }
-    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow("g", false, r === "admin"));
+    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow("g", a, false, r === "admin"));
     if (b === "0d" && r !== "admin") {
       return edit(env, chat, mid, "Permanente solo admin.", kb([backRow("g")]));
     }
@@ -424,7 +429,7 @@ async function onCallback(env, cq) {
         backRow("m")
       ]));
     }
-    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow("f", true, false));
+    if (!b) return edit(env, chat, mid, `Duración (${a}):`, durRow("f", a, true, false));
     const ms = parseInt(b, 10) * 3600000;
     const key = await createKey(env, a, Date.now() + ms, true, chat, true);
     return edit(env, chat, mid, `🆓 <code>${key}</code>\n${a} · ${b} · multidispositivo`, kb([
@@ -675,7 +680,8 @@ export default {
         token: !!env.BOT_TOKEN,
         gate: !!env.GATE_SECRET,
         admin: env.ADMIN_ID || ADMIN_ID,
-        master: !!env.MASTER
+        masterEnv: !!env.MASTER,
+        masterTail: masterOf(env).slice(-4)
       });
     }
 
