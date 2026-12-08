@@ -6,8 +6,8 @@ const TTL = 60 * 60 * 24;
 const MASTER = "LEVI-9F4K-2XQ7-R3MZ";
 const ADMIN_ID = "8426713423";
 const CONTACT = "https://t.me/levibrouh";
-const TOKEN_FALLBACK = "9265451183:AAHJQNFM-HRU9NMPzVqUBAqAH6s600exd3M";
-const HOOK_FALLBACK = "veeex-hook-9f3a2b7c";
+const TOKEN_FALLBACK = "9265451183:AAGkhPWPfqZRDg1lEx6a5qiOXk1XCEaaNhM";
+const HOOK_FALLBACK = "veexwh8k2m";
 
 const AIMS = [
   "aim_head", "aim_drag", "aim_cuello", "aim_pecho",
