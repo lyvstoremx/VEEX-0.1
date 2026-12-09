@@ -14,20 +14,23 @@ const AIMS = [
   "aim_head_antena", "aim_drag_antena", "aim_cuello_antena", "aim_pecho_antena"
 ];
 
+const FREE_PACKS = ["aim_head", "holo_armas_verde", "holo_pj_verde"];
+const BASIC_PACKS = [
+  "aim_head", "aim_pecho", "aim_head_antena", "aim_pecho_antena",
+  "holo_armas_amarillo", "holo_armas_azul", "holo_armas_rosa",
+  "holo_pj_amarillo", "holo_pj_azul", "holo_pj_rosa"
+];
+const PREMIUM_EXTRA = [
+  ...AIMS,
+  "holo_armas_negro", "holo_armas_robo_rojo", "holo_armas_robo_azul",
+  "holo_armas_x_cian", "holo_armas_x_rosamorado",
+  "holo_pj_negro", "holo_pj_robo_rojo", "holo_pj_robo_azul",
+  "holo_pj_x_cian", "holo_pj_x_rosamorado"
+];
 const PACKS = {
-  free: ["aim_head", "holo_armas_verde", "holo_pj_verde"],
-  basic: [
-    "aim_head", "aim_pecho", "aim_head_antena", "aim_pecho_antena",
-    "holo_armas_amarillo", "holo_armas_azul", "holo_armas_rosa",
-    "holo_pj_amarillo", "holo_pj_azul", "holo_pj_rosa"
-  ],
-  premium: [
-    ...AIMS,
-    "holo_armas_negro", "holo_armas_robo_rojo", "holo_armas_robo_azul",
-    "holo_armas_x_cian", "holo_armas_x_rosamorado",
-    "holo_pj_negro", "holo_pj_robo_rojo", "holo_pj_robo_azul",
-    "holo_pj_x_cian", "holo_pj_x_rosamorado"
-  ]
+  free: FREE_PACKS,
+  basic: [...new Set([...FREE_PACKS, ...BASIC_PACKS])],
+  premium: [...new Set([...FREE_PACKS, ...BASIC_PACKS, ...PREMIUM_EXTRA])]
 };
 
 const ALL = [...new Set(Object.values(PACKS).flat())];
