@@ -3,9 +3,9 @@ name: Build unsigned IPA
 on:
   workflow_dispatch:
   push:
-    branches: [3106, main]
+    branches: [3106, main, privado]
   pull_request:
-    branches: [3106, main]
+    branches: [3106, main, privado]
 
 permissions:
   contents: write
@@ -63,15 +63,15 @@ jobs:
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/3106.app"
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName VEEX 0.3" "$APP/Info.plist" \
-            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string VEEX 0.3" "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleName VEEX" "$APP/Info.plist" \
-            || /usr/libexec/PlistBuddy -c "Add :CFBundleName string VEEX" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 3106" "$APP/Info.plist" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 3106" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName 3106" "$APP/Info.plist" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleName string 3106" "$APP/Info.plist"
           mkdir Payload
           cp -R "$APP" Payload/
-          zip -qry "VEEX-unsigned.ipa" Payload
-          shasum -a 256 "VEEX-unsigned.ipa"
-          echo "IPA=VEEX-unsigned.ipa" >> "$GITHUB_ENV"
+          zip -qry "3106-unsigned.ipa" Payload
+          shasum -a 256 "3106-unsigned.ipa"
+          echo "IPA=3106-unsigned.ipa" >> "$GITHUB_ENV"
           echo "IPA_VERSION=${VERSION}" >> "$GITHUB_ENV"
           echo "IPA_BUILD=${BUILD}" >> "$GITHUB_ENV"
 
@@ -95,5 +95,5 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VEEX
-          path: "VEEX-unsigned.ipa"
+          name: 3106
+          path: "3106-unsigned.ipa"
