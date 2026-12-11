@@ -816,7 +816,7 @@
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ThreeOneOSSix/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "VEEX 0.3";
+				INFOPLIST_KEY_CFBundleDisplayName = 3106;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -829,7 +829,7 @@
 				);
 				MARKETING_VERSION = 0.3;
 				OTHER_LDFLAGS = "-lz";
-				PRODUCT_BUNDLE_IDENTIFIER = com.qingtang.3106;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lyvstoremx.tresmilseis;
 				PRODUCT_NAME = 3106;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "ThreeOneOSSix/ThreeOneOSSix-Bridging-Header.h";
@@ -852,7 +852,7 @@
 				GCC_SYMBOLS_PRIVATE_EXTERN = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ThreeOneOSSix/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "VEEX 0.3";
+				INFOPLIST_KEY_CFBundleDisplayName = 3106;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -865,7 +865,7 @@
 				);
 				MARKETING_VERSION = 0.3;
 				OTHER_LDFLAGS = "-lz";
-				PRODUCT_BUNDLE_IDENTIFIER = com.qingtang.3106;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lyvstoremx.tresmilseis;
 				PRODUCT_NAME = 3106;
 				STRIP_INSTALLED_PRODUCT = YES;
 				STRIP_SWIFT_SYMBOLS = YES;
