@@ -1,234 +1,204 @@
-// VEEX gate — sesión, keys, bot y parches
+// VEEX · worker sin planes — key gratis con pases, revendedores, anti-link, promos
+// App: /health /diag /state /validate /session /catalog /pkg/<n> /pass/redeem
+// Bot: panel admin, gratis con pases, revendedores, moderación, bienvenidas, promos
 
 const APP_SECRET = "VEEX-APP-K3X9";
-const GATE_FALLBACK = "veeex-gate-2026-lyvstoremx-9f3a";
-const TTL = 60 * 60 * 24;
-const MASTER = "LEVI-9F4K-2XQ7-R3MZ";
 const ADMIN_ID = "8426713423";
-const CONTACT = "https://t.me/levibrouh";
 const CANAL = "@levibrouhs";
+const GRUPO_URL = "https://t.me/brouhscheat";
+const CONTACT = "https://t.me/levibrouh";
 const BOT = "https://t.me/Brouhsresellers_bot";
+const BASE = "https://veeex-gate.lyvstoremxweb.workers.dev";
+const MASTER_FALLBACK = "LEVI-9F4K-2XQ7-R3MZ";
 const TOKEN_FALLBACK = "9265451183:AAGkhPWPfqZRDg1lEx6a5qiOXk1XCEaaNhM";
-const HOOK_FALLBACK = "veexwh8k2m";
-
-const PACKS = [
-  "aim_head", "aim_drag", "aim_cuello", "aim_pecho",
-  "aim_head_antena", "aim_drag_antena", "aim_cuello_antena", "aim_pecho_antena",
-  "holo_armas_verde", "holo_armas_amarillo", "holo_armas_azul", "holo_armas_rosa",
-  "holo_armas_negro", "holo_armas_robo_rojo", "holo_armas_robo_azul",
-  "holo_armas_x_cian", "holo_armas_x_rosamorado",
-  "holo_pj_verde", "holo_pj_amarillo", "holo_pj_azul", "holo_pj_rosa",
-  "holo_pj_negro", "holo_pj_robo_rojo", "holo_pj_robo_azul",
-  "holo_pj_x_cian", "holo_pj_x_rosamorado"
-];
 
 const HOURS = { 3: 6, 6: 12, 12: 24 };
+const ADS = { 3: 2, 6: 5, 12: 10 };
 
-const enc = new TextEncoder();
-const masterOf = (env) => (env.MASTER || MASTER).trim().toUpperCase();
+const FREE_RE = /^VEEX-FREE-(\d+)HRS-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const PAID_RE = /^VEEX(?:-[A-Z0-9]{4}){5}$/;
 
-function b64url(bytes) {
-  let s = "";
-  for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// ---------- utilidades ----------
+
+const json = (o, s = 200) =>
+  new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
+
+const kb = (rows) => ({ inline_keyboard: rows });
+const backRow = (target) => [{ text: "◀️ Volver", callback_data: target }];
+const contactRow = () => [{ text: "📞 Contacto", url: CONTACT }];
+
+function block(n) {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const buf = crypto.getRandomValues(new Uint8Array(n));
+  let out = "";
+  for (let i = 0; i < n; i++) out += abc[buf[i] % abc.length];
+  return out;
 }
 
-function unb64url(str) {
-  const s = str.replace(/-/g, "+").replace(/_/g, "/");
-  const pad = s + "=".repeat((4 - (s.length % 4)) % 4);
-  return Uint8Array.from(atob(pad), (c) => c.charCodeAt(0));
+function left(ms) {
+  if (!ms) return "permanente";
+  const d = Math.max(0, ms - Date.now());
+  const dd = Math.floor(d / 86400000);
+  const hh = Math.floor((d % 86400000) / 3600000);
+  const mm = Math.floor((d % 3600000) / 60000);
+  if (dd) return `${dd}d ${hh}h`;
+  if (hh) return `${hh}h ${mm}m`;
+  return `${mm}m`;
 }
 
-async function hmacKey(env) {
-  const secret = env.GATE_SECRET || GATE_FALLBACK;
-  return crypto.subtle.importKey(
-    "raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]
-  );
+function parseDur(txt) {
+  const m = /^(\d+)([hd])$/.exec((txt || "").trim());
+  if (!m) return 0;
+  const n = parseInt(m[1], 10);
+  return m[2] === "h" ? n * 3600000 : n * 86400000;
 }
 
-async function sign(env, payload) {
-  const data = enc.encode(JSON.stringify(payload));
-  const sig = await crypto.subtle.sign("HMAC", await hmacKey(env), data);
-  return `${b64url(data)}.${b64url(sig)}`;
+const tokenOf = (env) => env.BOT_TOKEN || TOKEN_FALLBACK;
+const masterOf = (env) => env.MASTER || MASTER_FALLBACK;
+const adminOf = (env) => String(env.ADMIN || ADMIN_ID);
+
+async function tg(env, method, body) {
+  const res = await fetch(`https://api.telegram.org/bot${tokenOf(env)}/${method}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  return res.json().catch(() => null);
 }
 
-async function verify(env, token) {
-  if (!token || !token.includes(".")) return null;
-  const [body, sig] = token.split(".");
+const send = (env, chat, text, keyboard) =>
+  tg(env, "sendMessage", {
+    chat_id: chat,
+    text,
+    parse_mode: "HTML",
+    link_preview_options: { is_disabled: true },
+    ...(keyboard ? { reply_markup: keyboard } : {})
+  });
+
+const edit = (env, chat, mid, text, keyboard) =>
+  mid
+    ? tg(env, "editMessageText", {
+        chat_id: chat,
+        message_id: mid,
+        text,
+        parse_mode: "HTML",
+        link_preview_options: { is_disabled: true },
+        ...(keyboard ? { reply_markup: keyboard } : {})
+      })
+    : send(env, chat, text, keyboard);
+
+const ack = (env, id, text) =>
+  tg(env, "answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) });
+
+async function state(env) {
+  const base = { maintenance: false, message: "", minVersion: 0 };
+  const raw = await env.KEYS_KV.get("state");
+  if (!raw) return base;
   try {
-    const ok = await crypto.subtle.verify("HMAC", await hmacKey(env), unb64url(sig), unb64url(body));
-    if (!ok) return null;
-    const payload = JSON.parse(new TextDecoder().decode(unb64url(body)));
-    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) return null;
-    return payload;
+    return { ...base, ...JSON.parse(raw) };
+  } catch {
+    return base;
+  }
+}
+
+async function versionOk(env, v) {
+  const s = await state(env);
+  return Number(v || 0) >= Number(s.minVersion || 0);
+}
+
+// ---------- master ----------
+
+async function masterBind(env, hwid) {
+  const cur = await env.KEYS_KV.get("master:hwid");
+  if (!cur) {
+    await env.KEYS_KV.put("master:hwid", hwid);
+    return { ok: true };
+  }
+  if (cur === hwid) return { ok: true };
+  return { ok: false, reason: "device_mismatch" };
+}
+
+// ---------- keys ----------
+
+function kindOf(env, key) {
+  const k = (key || "").trim().toUpperCase();
+  if (k === masterOf(env)) return "master";
+  if (FREE_RE.test(k)) return "free";
+  if (PAID_RE.test(k)) return "paid";
+  return null;
+}
+
+function hoursOf(key) {
+  const m = FREE_RE.exec((key || "").trim().toUpperCase());
+  return m ? Number(m[1]) : 0;
+}
+
+async function readKey(env, key) {
+  const raw = await env.KEYS_KV.get(`k:${key}`);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
   } catch {
     return null;
   }
 }
 
-const json = (data, status = 200) =>
-  new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json", "cache-control": "no-store" }
-  });
-
-const PAID = /^VEEX(?:-[A-Z0-9]{4}){5}$/;
-const FREE = /^VEEX-FREE-\d{1,2}HRS-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
-
-function kindOf(key, env) {
-  const v = (key || "").trim().toUpperCase();
-  if (v === masterOf(env)) return "master";
-  if (FREE.test(v)) return "free";
-  if (PAID.test(v)) return "paid";
-  return null;
-}
-
-function allows(name) {
-  return PACKS.includes(name);
-}
-
-function adminOk(url, env) {
-  const given = url.searchParams.get("s") || "";
-  const secret = env.ADMIN || masterOf(env);
-  if (!given || !secret || given.length !== secret.length) return false;
-  let diff = 0;
-  for (let i = 0; i < secret.length; i++) diff |= given.charCodeAt(i) ^ secret.charCodeAt(i);
-  return diff === 0;
-}
-
-async function versionOk(request, env) {
-  const s = await state(env);
-  const minV = s.minVersion || 0;
-  if (!minV) return true;
-  return Number(request.headers.get("x-app-version") || 0) >= minV;
-}
-
-// ---------- keys ----------
-
-const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-
-function block(n) {
-  const b = new Uint8Array(n);
-  crypto.getRandomValues(b);
-  let s = "";
-  for (const x of b) s += CHARS[x % CHARS.length];
-  return s;
-}
-
-function paidKey() {
-  return "VEEX-" + [0, 1, 2, 3, 4].map(() => block(4)).join("-");
-}
-
-function freeKey(hours) {
-  return `VEEX-FREE-${hours}HRS-${block(4)}-${block(4)}`;
-}
-
-async function createKey(env, exp, multi, by, free, hours) {
-  let key = free ? freeKey(hours) : paidKey();
-  for (let i = 0; i < 6; i++) {
-    if (!(await env.KEYS_KV.get(key))) break;
-    key = free ? freeKey(hours) : paidKey();
-  }
+async function createKey(env, opts, by) {
+  const key = opts.free
+    ? `VEEX-FREE-${opts.hours}HRS-${block(4)}-${block(4)}`
+    : `VEEX-${block(4)}-${block(4)}-${block(4)}-${block(4)}-${block(4)}`;
   await env.KEYS_KV.put(
-    key,
-    JSON.stringify({ exp, hwid: "", multi, free, hours: hours || 0, by, at: Date.now() })
+    `k:${key}`,
+    JSON.stringify({
+      exp: opts.dur ? Date.now() + opts.dur : 0,
+      dur: opts.dur || 0,
+      free: !!opts.free,
+      by: String(by || 0),
+      created: Date.now()
+    })
   );
   return key;
 }
 
-async function readKey(env, key) {
-  const raw = await env.KEYS_KV.get(key);
-  if (!raw) return null;
-  try { return JSON.parse(raw); } catch { return null; }
-}
-
-function left(exp) {
-  if (!exp) return "permanente";
-  const s = exp - Date.now();
-  if (s <= 0) return "vencida";
-  const h = Math.floor(s / 3600000);
-  const m = Math.floor((s % 3600000) / 60000);
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
-}
-
-// ---------- master ----------
-
-async function masterState(env) {
-  const raw = await env.KEYS_KV.get("master:hwid");
-  if (!raw) return null;
-  try { return JSON.parse(raw); } catch { return null; }
-}
-
-async function masterBind(env, hwid) {
-  const st = await masterState(env);
-  if (!st) {
-    await env.KEYS_KV.put("master:hwid", JSON.stringify({ hwid, at: Date.now() }));
-    return { ok: true };
-  }
-  if (st.hwid === hwid) return { ok: true };
-  return { ok: false, reason: "device_mismatch" };
-}
-
-// ---------- telegram ----------
-
-const api = (env, method) => `https://api.telegram.org/bot${env.BOT_TOKEN || TOKEN_FALLBACK}/${method}`;
-
-async function tg(env, method, payload) {
-  const res = await fetch(api(env, method), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  return res.json().catch(() => ({}));
-}
-
-const send = (env, chat, text, kb) =>
-  tg(env, "sendMessage", { chat_id: chat, text, parse_mode: "HTML", reply_markup: kb, disable_web_page_preview: true });
-
-const edit = (env, chat, mid, text, kb) =>
-  tg(env, "editMessageText", { chat_id: chat, message_id: mid, text, parse_mode: "HTML", reply_markup: kb, disable_web_page_preview: true });
-
-const answer = (env, id, text) => tg(env, "answerCallbackQuery", { callback_query_id: id, text });
-
-const kb = (rows) => ({ inline_keyboard: rows });
-const backRow = (t) => [{ text: "◀️ Volver", callback_data: t }];
-
-function contactRow() {
-  return [{ text: "📞 Contacto", url: CONTACT }];
-}
-
-async function inChat(env, chat, id) {
-  if (!chat) return false;
-  const r = await tg(env, "getChatMember", { chat_id: chat, user_id: id });
-  const st = r && r.result && r.result.status;
-  return st === "creator" || st === "administrator" || st === "member";
+async function resetKey(env, key) {
+  const info = await readKey(env, key);
+  if (!info) return false;
+  info.exp = info.dur ? Date.now() + info.dur : 0;
+  await env.KEYS_KV.put(`k:${key}`, JSON.stringify(info));
+  return true;
 }
 
 // ---------- acceso ----------
 
-async function role(env, id) {
-  if (String(id) === (env.ADMIN_ID || ADMIN_ID)) return "admin";
+async function isReseller(env, id) {
   const raw = await env.KEYS_KV.get(`res:${id}`);
-  if (raw) {
-    try {
-      const info = JSON.parse(raw);
-      if (!info.exp || info.exp > Date.now()) return "reseller";
-    } catch {}
+  if (!raw) return false;
+  try {
+    const info = JSON.parse(raw);
+    return !info.exp || info.exp > Date.now();
+  } catch {
+    return false;
   }
+}
+
+async function role(env, id) {
+  if (String(id) === adminOf(env)) return "admin";
+  if (await isReseller(env, id)) return "reseller";
   return "user";
 }
 
-async function state(env) {
-  const raw = await env.KEYS_KV.get("state");
-  if (!raw) return { maintenance: false, message: "", minVersion: 0 };
-  try { return { maintenance: false, message: "", minVersion: 0, ...JSON.parse(raw) }; }
-  catch { return { maintenance: false, message: "", minVersion: 0 }; }
+async function inChat(env, chatId, userId) {
+  if (!chatId) return false;
+  const r = await tg(env, "getChatMember", { chat_id: chatId, user_id: userId });
+  const st = r?.result?.status;
+  return st === "creator" || st === "administrator" || st === "member";
 }
 
 // ---------- menús ----------
 
-const WELCOME = `VEEX · EXTERNAL
+const WELCOME = `🖤 <b>VEEX · EXTERNAL</b>
+
+Parches para Free Fire, sin jailbreak.
 
 🎬 <b>Key gratis</b>: mira anuncios y entras 3, 6 o 12 horas.
 💳 <b>Sin anuncios</b>: compra y olvídate.
@@ -248,9 +218,25 @@ function publicKb() {
 function adminKb() {
   return kb([
     [{ text: "🔑 Generar key", callback_data: "g" }, { text: "📋 Keys", callback_data: "k:0" }],
+    [{ text: "🔍 Buscar key", callback_data: "search" }, { text: "🛡 Master", callback_data: "master" }],
     [{ text: "🆓 Gratis manual", callback_data: "f" }, { text: "📊 Stats", callback_data: "stats" }],
-    [{ text: "📣 Promos", callback_data: "promo" }, { text: "🛡 Master", callback_data: "master" }],
-    [{ text: "📦 Subir parche", callback_data: "up" }],
+    [{ text: "👥 Revendedores", callback_data: "rev" }, { text: "📣 Promos", callback_data: "promo" }],
+    [{ text: "📦 Subir parche", callback_data: "up" }, { text: "⏸ Estado", callback_data: "toggle" }],
+    contactRow()
+  ]);
+}
+
+const RES_TEXT = `🤝 <b>VEEX · REVENDEDOR</b>
+
+Crea keys de 1h, 6h, 24h, 7d o 30d.
+Puedes resetearlas y borrarlas.`;
+
+function resKb() {
+  return kb([
+    [{ text: "1 HORA", callback_data: "rg:1h" }, { text: "6 HORAS", callback_data: "rg:6h" }],
+    [{ text: "24 HORAS", callback_data: "rg:24h" }, { text: "7 DÍAS", callback_data: "rg:7d" }],
+    [{ text: "30 DÍAS", callback_data: "rg:30d" }],
+    [{ text: "📋 Mis keys", callback_data: "rk:0" }],
     contactRow()
   ]);
 }
@@ -258,10 +244,12 @@ function adminKb() {
 async function menu(env, chat, mid) {
   const r = await role(env, chat);
   if (r === "admin") {
-    const keyboard = adminKb();
-    return mid ? edit(env, chat, mid, "VEEX · ADMIN", keyboard) : send(env, chat, "VEEX · ADMIN", keyboard);
+    const s = await state(env);
+    const cab = `🖤 VEEX · ADMIN\nEstado: ${s.maintenance ? "⏸ cerrada" : "▶️ abierta"} · min v${s.minVersion || 0}`;
+    return edit(env, chat, mid, cab, adminKb());
   }
-  return mid ? edit(env, chat, mid, WELCOME, publicKb()) : send(env, chat, WELCOME, publicKb());
+  if (r === "reseller") return edit(env, chat, mid, RES_TEXT, resKb());
+  return edit(env, chat, mid, WELCOME, publicKb());
 }
 
 // ---------- key gratis ----------
@@ -275,38 +263,193 @@ async function freeScreen(env, chat, mid) {
     const faltan = [];
     if (!okCanal) faltan.push("el canal");
     if (!okGrupo) faltan.push("el grupo");
-    const rows = [];
-    if (!okCanal) rows.push([{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }]);
-    if (!okGrupo && env.GRUPO) rows.push([{ text: "💬 GRUPO", url: "https://t.me/brouhscheat" }]);
-    rows.push([{ text: "✅ YA ESTOY", callback_data: "gratis" }]);
-    rows.push(backRow("m"));
-    return edit(env, chat, mid,
+    return edit(
+      env,
+      chat,
+      mid,
       `Para la key gratis necesitas estar en ${faltan.join(" y ")}.\n\nEntra y vuelve a intentar.`,
-      kb(rows));
+      kb([
+        [{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }],
+        [{ text: "💬 GRUPO", url: GRUPO_URL }],
+        [{ text: "✅ YA ESTOY", callback_data: "gratis" }],
+        backRow("m")
+      ])
+    );
   }
 
   const cd = Number((await env.KEYS_KV.get(`cd:${id}`)) || 0);
   if (cd > Date.now()) {
     const min = Math.ceil((cd - Date.now()) / 60000);
-    return edit(env, chat, mid,
+    return edit(
+      env,
+      chat,
+      mid,
       `Ya reclamaste.\nVuelve en <b>${Math.floor(min / 60)}h ${min % 60}m</b>.`,
-      kb([backRow("m")]));
+      kb([backRow("m")])
+    );
   }
 
-  return edit(env, chat, mid,
+  return edit(
+    env,
+    chat,
+    mid,
     "Elige cuánto quieres:\n\n3h · 2 anuncios\n6h · 5 anuncios\n12h · 10 anuncios",
     kb([
       [{ text: "3 HORAS", callback_data: "ga:3" }],
       [{ text: "6 HORAS", callback_data: "ga:6" }],
       [{ text: "12 HORAS", callback_data: "ga:12" }],
       backRow("m")
-    ]));
+    ])
+  );
 }
 
 async function issuePass(env, id, hours) {
   const pass = block(20).toLowerCase();
   await env.KEYS_KV.put(`pass:${pass}`, JSON.stringify({ id, hours, exp: Date.now() + 900000 }));
   return pass;
+}
+
+async function redeemPass(env, pass) {
+  const raw = await env.KEYS_KV.get(`pass:${pass}`);
+  if (!raw) return { ok: false, reason: "pass" };
+  let info;
+  try {
+    info = JSON.parse(raw);
+  } catch {
+    return { ok: false, reason: "pass" };
+  }
+  if (info.exp < Date.now()) {
+    await env.KEYS_KV.delete(`pass:${pass}`);
+    return { ok: false, reason: "expired" };
+  }
+  const okCanal = await inChat(env, env.CANAL || CANAL, info.id);
+  const okGrupo = await inChat(env, env.GRUPO, info.id);
+  if (!okCanal || !okGrupo) return { ok: false, reason: "membership" };
+
+  const hours = Number(info.hours);
+  const key = await createKey(env, { dur: hours * 3600000, hours, free: true }, info.id);
+  await env.KEYS_KV.delete(`pass:${pass}`);
+  await env.KEYS_KV.put(`cd:${info.id}`, String(Date.now() + (HOURS[hours] || 24) * 3600000));
+  return { ok: true, key, hours };
+}
+
+// ---------- keys: detalle ----------
+
+async function keyDetail(env, chat, mid, key, back) {
+  const info = await readKey(env, key);
+  if (!info) return edit(env, chat, mid, "No existe.", kb([backRow(back)]));
+  const propio = info.by === String(chat);
+  const r = await role(env, chat);
+  const puede = r === "admin" || propio;
+  const rows = [];
+  if (puede) {
+    rows.push([{ text: "♻️ Reset", callback_data: `rst:${key}` }]);
+    rows.push([{ text: "🗑 Eliminar", callback_data: `x:${key}` }]);
+  }
+  rows.push(backRow(back));
+  return edit(
+    env,
+    chat,
+    mid,
+    `<code>${key}</code>\n${info.free ? "gratis" : "paga"} · ${left(info.exp)}`,
+    kb(rows)
+  );
+}
+
+async function keysList(env, chat, mid, page) {
+  const p = Math.max(0, Number(page) || 0);
+  const list = await env.KEYS_KV.list({ limit: 1000, prefix: "VEEX-" });
+  const names = list.keys.map((k) => k.name).reverse();
+  const slice = names.slice(p * 10, p * 10 + 10);
+  if (!slice.length) return edit(env, chat, mid, "Sin keys.", kb([backRow("m")]));
+  const rows = slice.map((k) => [{ text: k, callback_data: `d:${k}` }]);
+  const nav = [];
+  if (p > 0) nav.push({ text: "‹", callback_data: `k:${p - 1}` });
+  if (names.length > (p + 1) * 10) nav.push({ text: "›", callback_data: `k:${p + 1}` });
+  if (nav.length) rows.push(nav);
+  rows.push(backRow("m"));
+  return edit(env, chat, mid, `Keys: ${names.length} · pág ${p + 1}`, kb(rows));
+}
+
+async function resKeys(env, chat, mid, page) {
+  const p = Math.max(0, Number(page) || 0);
+  const list = await env.KEYS_KV.list({ limit: 1000, prefix: "VEEX-" });
+  const mias = [];
+  for (const e of list.keys) {
+    const info = await readKey(env, e.name);
+    if (info && info.by === String(chat)) mias.push(e.name);
+  }
+  const slice = mias.reverse().slice(p * 10, p * 10 + 10);
+  if (!slice.length) return edit(env, chat, mid, "Todavía no has creado keys.", kb([backRow("m")]));
+  const rows = slice.map((k) => [{ text: k, callback_data: `d:${k}` }]);
+  const nav = [];
+  if (p > 0) nav.push({ text: "‹", callback_data: `rk:${p - 1}` });
+  if (mias.length > (p + 1) * 10) nav.push({ text: "›", callback_data: `rk:${p + 1}` });
+  if (nav.length) rows.push(nav);
+  rows.push(backRow("m"));
+  return edit(env, chat, mid, `Tus keys: ${mias.length} · pág ${p + 1}`, kb(rows));
+}
+
+async function stats(env) {
+  const list = await env.KEYS_KV.list({ limit: 1000, prefix: "VEEX-" });
+  let vivas = 0;
+  let gratis = 0;
+  for (const e of list.keys) {
+    const info = await readKey(env, e.name);
+    if (!info) continue;
+    if (!info.exp || info.exp > Date.now()) {
+      vivas++;
+      if (info.free) gratis++;
+    }
+  }
+  const res = await env.KEYS_KV.list({ limit: 1000, prefix: "res:" });
+  const s = await state(env);
+  return `📊 <b>Stats</b>\n\nKeys vivas: ${vivas}\nDe esas gratis: ${gratis}\nTotal registradas: ${list.keys.length}\nRevendedores: ${res.keys.length}\nminVersion: ${s.minVersion || 0}`;
+}
+
+// ---------- revendedores ----------
+
+async function revList(env, chat, mid) {
+  const list = await env.KEYS_KV.list({ limit: 1000, prefix: "res:" });
+  const rows = list.keys.slice(0, 20).map((e) => [
+    { text: e.name.replace("res:", ""), callback_data: `rv:${e.name.replace("res:", "")}` }
+  ]);
+  rows.push([{ text: "➕ Añadir por ID", callback_data: "revadd" }]);
+  rows.push(backRow("m"));
+  return edit(env, chat, mid, `Revendedores: ${list.keys.length}`, kb(rows));
+}
+
+async function revDetail(env, chat, mid, id) {
+  const raw = await env.KEYS_KV.get(`res:${id}`);
+  if (!raw) return edit(env, chat, mid, "No existe.", kb([backRow("rev")]));
+  let info = {};
+  try {
+    info = JSON.parse(raw);
+  } catch {}
+  return edit(
+    env,
+    chat,
+    mid,
+    `👤 <code>${id}</code>\nRestante: ${left(info.exp)}`,
+    kb([
+      [{ text: "🚫 Banear sus keys", callback_data: `rvb:${id}` }],
+      [{ text: "🗑 Quitar", callback_data: `rvx:${id}` }],
+      backRow("rev")
+    ])
+  );
+}
+
+async function banKeys(env, id) {
+  const list = await env.KEYS_KV.list({ limit: 1000, prefix: "VEEX-" });
+  let n = 0;
+  for (const e of list.keys) {
+    const info = await readKey(env, e.name);
+    if (!info) continue;
+    if (String(info.by) !== String(id)) continue;
+    await env.KEYS_KV.delete(e.name);
+    n++;
+  }
+  return n;
 }
 
 // ---------- grupo ----------
@@ -321,8 +464,9 @@ async function onGroup(env, msg) {
   if (st === "creator" || st === "administrator") return;
 
   const text = msg.text || msg.caption || "";
-  const link = msg.entities?.some((e) => e.type === "url" || e.type === "text_link")
-    || /(https?:\/\/|www\.|t\.me\/|@[a-zA-Z0-9_]{4,})/i.test(text);
+  const link =
+    msg.entities?.some((e) => e.type === "url" || e.type === "text_link") ||
+    /(https?:\/\/|www\.|t\.me\/|@[a-zA-Z0-9_]{4,})/i.test(text);
   if (!link) return;
 
   await tg(env, "deleteMessage", { chat_id: chat, message_id: msg.message_id });
@@ -333,9 +477,10 @@ async function onGroup(env, msg) {
 
   if (n <= 3) {
     await env.KEYS_KV.put(key, String(n), { expirationTtl: 86400 });
-    const aviso = n === 3
-      ? `⚠️ ${men}, último aviso. Al siguiente enlace te expulso.`
-      : `⚠️ ${men}, no se permiten enlaces. Aviso ${n}/3.`;
+    const aviso =
+      n === 3
+        ? `⚠️ ${men}, último aviso. Al siguiente enlace te expulso.`
+        : `⚠️ ${men}, no se permiten enlaces. Aviso ${n}/3.`;
     const r = await send(env, chat, aviso, null);
     const mid = r?.result?.message_id;
     if (mid) setTimeout(() => tg(env, "deleteMessage", { chat_id: chat, message_id: mid }), 12000);
@@ -355,9 +500,12 @@ async function onJoin(env, msg) {
   for (const u of msg.new_chat_members || []) {
     if (u.is_bot) continue;
     const men = `<a href="tg://user?id=${u.id}">${u.first_name}</a>`;
-    const r = await send(env, chat,
+    const r = await send(
+      env,
+      chat,
       `👋 ${men}\n\nKey gratis: /gratis\nComprar: ${CONTACT}`,
-      kb([[{ text: "🆓 KEY GRATIS", url: `${BOT}?start=gratis` }]]));
+      kb([[{ text: "🆓 KEY GRATIS", url: `${BOT}?start=gratis` }]])
+    );
     const mid = r?.result?.message_id;
     if (mid) setTimeout(() => tg(env, "deleteMessage", { chat_id: chat, message_id: mid }), 20000);
   }
@@ -366,23 +514,34 @@ async function onJoin(env, msg) {
 // ---------- promos ----------
 
 async function promoConfig(env) {
+  const base = { on: true, hours: 6, dest: "ambos" };
   const raw = await env.KEYS_KV.get("promo:cfg");
-  const base = { on: true, hours: 6 };
   if (!raw) return base;
-  try { return { ...base, ...JSON.parse(raw) }; } catch { return base; }
+  try {
+    return { ...base, ...JSON.parse(raw) };
+  } catch {
+    return base;
+  }
 }
 
 async function promoList(env) {
   const raw = await env.KEYS_KV.get("promo:list");
   if (!raw) return [];
-  try { return JSON.parse(raw); } catch { return []; }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return [];
+  }
 }
 
 async function promoSend(env, text) {
-  await send(env, env.CANAL || CANAL, text, kb([
-    [{ text: "🆓 KEY GRATIS", url: `${BOT}?start=gratis` }],
-    [{ text: "💳 COMPRAR", url: CONTACT }]
-  ]));
+  const cfg = await promoConfig(env);
+  const destinos =
+    cfg.dest === "ambos" ? [CANAL, env.GRUPO] : cfg.dest === "grupo" ? [env.GRUPO] : [CANAL];
+  for (const d of destinos) {
+    if (!d) continue;
+    await send(env, d, text, kb([[{ text: "🆓 SACAR KEY", url: BOT }]]));
+  }
 }
 
 async function promoRun(env) {
@@ -390,8 +549,10 @@ async function promoRun(env) {
   if (!cfg.on) return;
   const at = Number((await env.KEYS_KV.get("promo:at")) || 0);
   if (Date.now() - at < cfg.hours * 3600000) return;
+
   const list = await promoList(env);
   if (!list.length) return;
+
   const last = Number((await env.KEYS_KV.get("promo:last")) || -1);
   let i = Math.floor(Math.random() * list.length);
   if (list.length > 1 && i === last) i = (i + 1) % list.length;
@@ -400,168 +561,223 @@ async function promoRun(env) {
   await promoSend(env, list[i]);
 }
 
-// ---------- handlers ----------
+async function promoPanel(env, chat, mid) {
+  const cfg = await promoConfig(env);
+  const list = await promoList(env);
+  return edit(
+    env,
+    chat,
+    mid,
+    `📣 <b>Promos</b>\n\nEstado: ${cfg.on ? "▶️ ON" : "⏸ OFF"}\nCada: ${cfg.hours}h\nDestino: ${cfg.dest}\nTextos: ${list.length}`,
+    kb([
+      [
+        { text: cfg.on ? "⏸ Apagar" : "▶️ Encender", callback_data: cfg.on ? "p:off" : "p:on" },
+        { text: "🧪 Probar", callback_data: "p:test" }
+      ],
+      [
+        { text: "📢 Canal", callback_data: "p:canal" },
+        { text: "💬 Grupo", callback_data: "p:grupo" },
+        { text: "🔀 Ambos", callback_data: "p:ambos" }
+      ],
+      [{ text: "−1h", callback_data: "p:menos" }, { text: "+1h", callback_data: "p:mas" }],
+      [
+        { text: "➕ Añadir texto", callback_data: "p:add" },
+        { text: "📋 Ver textos", callback_data: "p:list" }
+      ],
+      backRow("m")
+    ])
+  );
+}
+
+// ---------- callbacks ----------
 
 async function onCallback(env, cq) {
   const chat = cq.message.chat.id;
   const mid = cq.message.message_id;
-  const data = cq.data;
+  const data = cq.data || "";
   const r = await role(env, chat);
   const [head, a] = data.split(":");
-  await answer(env, cq.id);
+  await ack(env, cq.id);
 
   if (data === "m") return menu(env, chat, mid);
   if (data === "gratis") return freeScreen(env, chat, mid);
 
   if (head === "ga") {
-    const hours = parseInt(a, 10);
-    if (!HOURS[hours]) return freeScreen(env, chat, mid);
+    const hours = Number(a);
+    if (!HOURS[hours]) return edit(env, chat, mid, "Duración inválida.", kb([backRow("gratis")]));
     const pass = await issuePass(env, chat, hours);
-    return edit(env, chat, mid,
-      `Pase listo para <b>${hours}h</b>.\nAbre la app y mira los anuncios.`,
-      kb([
-        [{ text: "▶️ ABRIR VEEX", url: `veeex://ad/${pass}` }],
-        [{ text: "📋 COPIAR PASE", callback_data: `pc:${pass}` }],
-        backRow("m")
-      ]));
+    return edit(
+      env,
+      chat,
+      mid,
+      `🎬 <b>${hours} horas · ${ADS[hours]} anuncios</b>\n\nTu pase:\n<code>${pass}</code>\n\nVale 15 minutos. Se gasta al canjearlo.`,
+      kb([[{ text: "CANJEAR", url: `${BASE}/pass/redeem?p=${pass}` }], backRow("gratis")])
+    );
   }
 
-  if (head === "pc") {
-    await send(env, chat, `<code>${data.slice(3)}</code>`);
-    return;
-  }
+  // detalle de key (admin y revendedor)
+  if (head === "d") return keyDetail(env, chat, mid, data.slice(2), r === "reseller" ? "rk:0" : "k:0");
 
-  if (head === "g") {
-    if (r !== "admin") return;
-    if (!a) {
-      return edit(env, chat, mid, "Duración:", kb([
-        [{ text: "1d", callback_data: "g:1" }, { text: "7d", callback_data: "g:7" }],
-        [{ text: "30d", callback_data: "g:30" }, { text: "∞", callback_data: "g:0" }],
-        backRow("m")
-      ]));
-    }
-    const days = parseInt(a, 10);
-    const exp = days === 0 ? 0 : Date.now() + days * 86400000;
-    const key = await createKey(env, exp, false, chat, false, 0);
-    return edit(env, chat, mid, `✅ <code>${key}</code>\n${days === 0 ? "permanente" : days + "d"}`, kb([
-      [{ text: "📋 Keys", callback_data: "k:0" }], backRow("m")
-    ]));
-  }
-
-  if (head === "f") {
-    if (r !== "admin") return;
-    const key = await createKey(env, Date.now() + 10800000, true, chat, true, 3);
-    return edit(env, chat, mid, `🆓 <code>${key}</code>`, kb([[{ text: "📋 Keys", callback_data: "k:0" }], backRow("m")]));
-  }
-
-  if (head === "k") {
-    if (r !== "admin") return;
-    const list = await env.KEYS_KV.list({ limit: 200, prefix: "VEEX-" });
-    if (!list.keys.length) return edit(env, chat, mid, "Sin keys.", kb([backRow("m")]));
-    const pages = Math.ceil(list.keys.length / 8);
-    const page = Math.min(Math.max(0, parseInt(a || "0", 10)), pages - 1);
-    const rows = list.keys.slice(page * 8, page * 8 + 8).map((k) => [{ text: k.name, callback_data: `d:${k.name}` }]);
-    rows.push([{ text: `${page + 1}/${pages}`, callback_data: `k:${page}` }]);
-    rows.push(backRow("m"));
-    return edit(env, chat, mid, `Keys: ${list.keys.length}`, kb(rows));
-  }
-
-  if (head === "d") {
-    const key = data.slice(2);
-    const info = await readKey(env, key);
-    if (!info) return edit(env, chat, mid, "No existe.", kb([backRow("k:0")]));
-    return edit(env, chat, mid,
-      `<code>${key}</code>\nRestante: ${left(info.exp)}\nDispositivo: ${info.hwid ? "atado" : "libre"}`,
-      kb([[{ text: "🗑 Eliminar", callback_data: `x:${key}` }], backRow("k:0")]));
+  if (head === "rst") {
+    const ok = await resetKey(env, data.slice(4));
+    return edit(
+      env,
+      chat,
+      mid,
+      ok ? "♻️ Key reseteada." : "No existe.",
+      kb([backRow(r === "reseller" ? "rk:0" : "k:0")])
+    );
   }
 
   if (head === "x") {
-    await env.KEYS_KV.delete(data.slice(2));
-    return edit(env, chat, mid, "🗑 Eliminada", kb([backRow("k:0")]));
+    await env.KEYS_KV.delete(`k:${data.slice(2)}`);
+    return edit(env, chat, mid, "🗑 Eliminada.", kb([backRow(r === "reseller" ? "rk:0" : "k:0")]));
   }
 
-  if (data === "stats") {
-    if (r !== "admin") return;
-    const list = await env.KEYS_KV.list({ limit: 1000, prefix: "VEEX-" });
-    let alive = 0, free = 0;
-    for (const e of list.keys) {
-      const info = await readKey(env, e.name);
-      if (!info) continue;
-      if (!info.exp || info.exp > Date.now()) alive++;
-      if (info.free) free++;
+  if (r === "reseller" && head === "rg") {
+    const ms = parseDur(a);
+    if (!ms) return edit(env, chat, mid, "Duración inválida.", kb([backRow("m")]));
+    const key = await createKey(env, { dur: ms }, chat);
+    return edit(env, chat, mid, `✅ <code>${key}</code>`, kb([backRow("m")]));
+  }
+
+  if (r === "reseller" && head === "rk") return resKeys(env, chat, mid, a);
+
+  if (r === "admin") {
+    if (head === "g") {
+      return edit(
+        env,
+        chat,
+        mid,
+        "Duración:",
+        kb([
+          [{ text: "1h", callback_data: "gd:1h" }, { text: "6h", callback_data: "gd:6h" }],
+          [{ text: "1d", callback_data: "gd:1d" }, { text: "7d", callback_data: "gd:7d" }],
+          [{ text: "30d", callback_data: "gd:30d" }, { text: "♾", callback_data: "gd:0d" }],
+          backRow("m")
+        ])
+      );
     }
-    return edit(env, chat, mid, `Total: ${list.keys.length}\nActivas: ${alive}\nGratis: ${free}`, kb([backRow("m")]));
+    if (head === "gd") {
+      const ms = a === "0d" ? 0 : parseDur(a);
+      const key = await createKey(env, { dur: ms }, chat);
+      return edit(
+        env,
+        chat,
+        mid,
+        `✅ <code>${key}</code>\n${ms ? left(Date.now() + ms) : "permanente"}`,
+        kb([backRow("g")])
+      );
+    }
+    if (head === "k") return keysList(env, chat, mid, a);
+    if (data === "search") {
+      await env.KEYS_KV.put(`sess:${chat}`, "search", { expirationTtl: 300 });
+      return edit(env, chat, mid, "Manda la key.", kb([backRow("m")]));
+    }
+    if (data === "stats") return edit(env, chat, mid, await stats(env), kb([backRow("m")]));
+    if (data === "f") {
+      return edit(
+        env,
+        chat,
+        mid,
+        "Gratis manual:",
+        kb([
+          [{ text: "3h", callback_data: "gf:3" }, { text: "6h", callback_data: "gf:6" }],
+          [{ text: "12h", callback_data: "gf:12" }, { text: "24h", callback_data: "gf:24" }],
+          backRow("m")
+        ])
+      );
+    }
+    if (head === "gf") {
+      const h = Number(a);
+      const key = await createKey(env, { dur: h * 3600000, hours: h, free: true }, chat);
+      return edit(env, chat, mid, `✅ <code>${key}</code>`, kb([backRow("f")]));
+    }
+    if (data === "master") {
+      return edit(
+        env,
+        chat,
+        mid,
+        `🛡 <b>Master</b>\n\n<code>${masterOf(env)}</code>\nDispositivo: <code>${(await env.KEYS_KV.get("master:hwid")) || "libre"}</code>`,
+        kb([[{ text: "♻️ Liberar dispositivo", callback_data: "mreset" }], backRow("m")])
+      );
+    }
+    if (data === "mreset") {
+      await env.KEYS_KV.delete("master:hwid");
+      return edit(env, chat, mid, "♻️ Dispositivo liberado.", kb([backRow("master")]));
+    }
+    if (data === "up") {
+      return edit(env, chat, mid, "📦 Manda el archivo .3106 y lo subo con su nombre.", kb([backRow("m")]));
+    }
+    if (data === "toggle") {
+      const s = await state(env);
+      s.maintenance = !s.maintenance;
+      await env.KEYS_KV.put("state", JSON.stringify(s));
+      return menu(env, chat, mid);
+    }
+    if (data === "rev") return revList(env, chat, mid);
+    if (data === "revadd") {
+      await env.KEYS_KV.put(`sess:${chat}`, "revadd", { expirationTtl: 300 });
+      return edit(env, chat, mid, "Manda <code>ID DURACIÓN</code>\nEjemplo: <code>638383883 30d</code>", kb([backRow("rev")]));
+    }
+    if (head === "rv") return revDetail(env, chat, mid, a);
+    if (head === "rvx") {
+      await env.KEYS_KV.delete(`res:${a}`);
+      return revList(env, chat, mid);
+    }
+    if (head === "rvb") {
+      const n = await banKeys(env, a);
+      return edit(env, chat, mid, `🚫 ${n} keys borradas.`, kb([backRow("rev")]));
+    }
+    if (data === "promo") return promoPanel(env, chat, mid);
+    if (head === "p") {
+      const cfg = await promoConfig(env);
+      if (a === "on") cfg.on = true;
+      if (a === "off") cfg.on = false;
+      if (a === "canal") cfg.dest = "canal";
+      if (a === "grupo") cfg.dest = "grupo";
+      if (a === "ambos") cfg.dest = "ambos";
+      if (a === "mas") cfg.hours = Math.min(72, cfg.hours + 1);
+      if (a === "menos") cfg.hours = Math.max(1, cfg.hours - 1);
+      if (a === "test") {
+        await promoSend(env, "PRUEBA · key gratis con anuncio");
+        return edit(env, chat, mid, "Enviada.", kb([backRow("promo")]));
+      }
+      if (a === "add") {
+        await env.KEYS_KV.put(`sess:${chat}`, "promo", { expirationTtl: 300 });
+        return edit(env, chat, mid, "Manda el texto.", kb([backRow("promo")]));
+      }
+      if (a === "list") {
+        const list = await promoList(env);
+        const txt = list.map((t, i) => `${i + 1}. ${t}`).join("\n\n") || "Vacío";
+        return edit(env, chat, mid, txt, kb([backRow("promo")]));
+      }
+      await env.KEYS_KV.put("promo:cfg", JSON.stringify(cfg));
+      return promoPanel(env, chat, mid);
+    }
   }
 
-  if (data === "promo") {
-    if (r !== "admin") return;
-    const cfg = await promoConfig(env);
-    const list = await promoList(env);
-    return edit(env, chat, mid,
-      `Promos: ${cfg.on ? "ON" : "OFF"} · cada ${cfg.hours}h · ${list.length} mensajes`,
-      kb([
-        [{ text: cfg.on ? "⏸ Apagar" : "▶️ Encender", callback_data: "po" }],
-        [{ text: "🧪 Probar", callback_data: "pt" }],
-        backRow("m")
-      ]));
-  }
-
-  if (data === "po") {
-    if (r !== "admin") return;
-    const cfg = await promoConfig(env);
-    cfg.on = !cfg.on;
-    await env.KEYS_KV.put("promo:cfg", JSON.stringify(cfg));
-    return edit(env, chat, mid,
-      `Promos: ${cfg.on ? "ON" : "OFF"}`,
-      kb([[{ text: cfg.on ? "⏸ Apagar" : "▶️ Encender", callback_data: "po" }], backRow("m")]));
-  }
-
-  if (data === "pt") {
-    if (r !== "admin") return;
-    await promoSend(env, "VEEX activo · 3 horas gratis\nMira un anuncio y entra.");
-    return;
-  }
-
-  if (data === "master") {
-    if (r !== "admin") return;
-    const st = await masterState(env);
-    return edit(env, chat, mid,
-      `🛡 <code>${masterOf(env)}</code>\n${st ? "Atada a un dispositivo" : "Libre"}`,
-      kb([...(st ? [[{ text: "♻️ Reset", callback_data: "mres" }]] : []), backRow("m")]));
-  }
-
-  if (data === "mres") {
-    if (r !== "admin") return;
-    await env.KEYS_KV.delete("master:hwid");
-    return edit(env, chat, mid, "🛡 Reset hecho", kb([backRow("m")]));
-  }
-
-  if (data === "up") {
-    if (r !== "admin") return;
-    return edit(env, chat, mid, "Manda el <code>.3106</code> como documento.", kb([backRow("m")]));
-  }
+  return menu(env, chat, mid);
 }
 
-async function onDocument(env, msg) {
-  const chat = msg.chat.id;
-  if ((await role(env, chat)) !== "admin") return;
-  const name = (msg.document?.file_name || "").toLowerCase().replace(/\.3106$/, "").replace(/[^a-z0-9_]/g, "");
-  if (!name) return send(env, chat, "Nombre inválido.", kb([backRow("m")]));
-  const info = await tg(env, "getFile", { file_id: msg.document.file_id });
-  const path = info?.result?.file_path;
-  if (!path) return send(env, chat, "No pude bajarlo.", kb([backRow("m")]));
-  const res = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN || TOKEN_FALLBACK}/${path}`);
-  if (!res.ok) return send(env, chat, "Falló la descarga.", kb([backRow("m")]));
-  const buf = await res.arrayBuffer();
-  await env.PACKS_KV.put(name, buf);
-  return send(env, chat, `✅ <code>${name}</code>`, kb([backRow("m")]));
-}
+// ---------- texto ----------
 
 async function onText(env, msg) {
   const chat = msg.chat.id;
   const text = (msg.text || "").trim();
   const grupo = msg.chat.type === "group" || msg.chat.type === "supergroup";
-  if (grupo) return onGroup(env, msg);
+
+  if (grupo) {
+    if (text.startsWith("/")) {
+      return send(
+        env,
+        chat,
+        "🆓 La key gratis se saca en el privado del bot.",
+        kb([[{ text: "ABRIR BOT", url: `${BOT}?start=gratis` }]])
+      );
+    }
+    return onGroup(env, msg);
+  }
 
   const r = await role(env, chat);
 
@@ -570,20 +786,94 @@ async function onText(env, msg) {
     return menu(env, chat, 0);
   }
   if (text === "/menu") return menu(env, chat, 0);
-  if (text === "/gratis") return freeScreen(env, chat, 0);
+  if (text === "/gratis" || text === "/key") return freeScreen(env, chat, 0);
+
+  if (r === "admin" && text === "/diag") {
+    return send(
+      env,
+      chat,
+      `kv ${!!env.KEYS_KV}\nmasterTail ${masterOf(env).slice(-4)}\nminVersion ${(await state(env)).minVersion || 0}\ngrupo ${env.GRUPO || "falta"}`
+    );
+  }
+
+  if (r === "admin" && text === "/masterreset") {
+    await env.KEYS_KV.delete("master:hwid");
+    return send(env, chat, "♻️ Dispositivo liberado.");
+  }
+
+  if (r === "admin" && text.startsWith("/reseller")) {
+    const [, id, dur] = text.split(/\s+/);
+    const ms = parseDur(dur);
+    if (!/^\d+$/.test(id || "") || !ms) {
+      return send(env, chat, "Formato: <code>/reseller 638383883 30d</code>");
+    }
+    await env.KEYS_KV.put(`res:${id}`, JSON.stringify({ exp: Date.now() + ms, by: chat }));
+    return send(env, chat, `✅ <code>${id}</code> por ${left(Date.now() + ms)}`);
+  }
 
   if (r === "admin" && text.startsWith("/promo")) {
     const [, sub, ...resto] = text.split(" ");
     const cuerpo = resto.join(" ").trim();
     const cfg = await promoConfig(env);
-    if (sub === "on") { cfg.on = true; await env.KEYS_KV.put("promo:cfg", JSON.stringify(cfg)); return send(env, chat, "✅ ON"); }
-    if (sub === "off") { cfg.on = false; await env.KEYS_KV.put("promo:cfg", JSON.stringify(cfg)); return send(env, chat, "⏸ OFF"); }
-    if (sub === "cada" && cuerpo) { cfg.hours = Math.max(1, parseInt(cuerpo, 10)); await env.KEYS_KV.put("promo:cfg", JSON.stringify(cfg)); return send(env, chat, `Cada ${cfg.hours}h`); }
-    if (sub === "add" && cuerpo) { const l = await promoList(env); l.push(cuerpo); await env.KEYS_KV.put("promo:list", JSON.stringify(l)); return send(env, chat, `✅ ${l.length}`); }
-    if (sub === "list") { const l = await promoList(env); return send(env, chat, l.map((t, i) => `${i + 1}. ${t}`).join("\n\n") || "Vacío"); }
-    if (sub === "del" && cuerpo) { const l = await promoList(env); l.splice(parseInt(cuerpo, 10) - 1, 1); await env.KEYS_KV.put("promo:list", JSON.stringify(l)); return send(env, chat, `Quedan ${l.length}`); }
-    if (sub === "test") { await promoSend(env, "PRUEBA · key gratis con anuncio"); return send(env, chat, "Enviada"); }
+    if (sub === "on") {
+      cfg.on = true;
+      await env.KEYS_KV.put("promo:cfg", JSON.stringify(cfg));
+      return send(env, chat, "▶️ ON");
+    }
+    if (sub === "off") {
+      cfg.on = false;
+      await env.KEYS_KV.put("promo:cfg", JSON.stringify(cfg));
+      return send(env, chat, "⏸ OFF");
+    }
+    if (sub === "cada" && cuerpo) {
+      cfg.hours = Math.max(1, parseInt(cuerpo, 10) || 6);
+      await env.KEYS_KV.put("promo:cfg", JSON.stringify(cfg));
+      return send(env, chat, `Cada ${cfg.hours}h`);
+    }
+    if (sub === "add" && cuerpo) {
+      const list = await promoList(env);
+      list.push(cuerpo);
+      await env.KEYS_KV.put("promo:list", JSON.stringify(list));
+      return send(env, chat, `✅ ${list.length}`);
+    }
+    if (sub === "list") {
+      const list = await promoList(env);
+      return send(env, chat, list.map((t, i) => `${i + 1}. ${t}`).join("\n\n") || "Vacío");
+    }
+    if (sub === "del" && cuerpo) {
+      const list = await promoList(env);
+      list.splice(parseInt(cuerpo, 10) - 1, 1);
+      await env.KEYS_KV.put("promo:list", JSON.stringify(list));
+      return send(env, chat, `Quedan ${list.length}`);
+    }
+    if (sub === "test") {
+      await promoSend(env, "PRUEBA · key gratis con anuncio");
+      return send(env, chat, "Enviada");
+    }
     return send(env, chat, "/promo on|off|cada N|add|list|del|test");
+  }
+
+  const sess = await env.KEYS_KV.get(`sess:${chat}`);
+  if (sess === "search") {
+    await env.KEYS_KV.delete(`sess:${chat}`);
+    const k = text.toUpperCase();
+    if (!(await readKey(env, k))) return send(env, chat, "No existe.", kb([backRow("m")]));
+    return keyDetail(env, chat, 0, k, "m");
+  }
+  if (sess === "revadd") {
+    await env.KEYS_KV.delete(`sess:${chat}`);
+    const [id, dur] = text.split(/\s+/);
+    const ms = parseDur(dur);
+    if (!/^\d+$/.test(id || "") || !ms) return send(env, chat, "Formato: <code>638383883 30d</code>");
+    await env.KEYS_KV.put(`res:${id}`, JSON.stringify({ exp: Date.now() + ms, by: chat }));
+    return send(env, chat, `✅ <code>${id}</code> por ${left(Date.now() + ms)}`);
+  }
+  if (sess === "promo") {
+    await env.KEYS_KV.delete(`sess:${chat}`);
+    const list = await promoList(env);
+    list.push(text);
+    await env.KEYS_KV.put("promo:list", JSON.stringify(list));
+    return send(env, chat, `✅ ${list.length}`);
   }
 
   return send(env, chat, "Usa /start.", kb([contactRow()]));
@@ -596,7 +886,7 @@ async function validate(env, body) {
   const hwid = (body.hwid || "").trim();
   if (!hwid) return json({ ok: false, reason: "unknown" }, 401);
 
-  const kind = kindOf(key, env);
+  const kind = kindOf(env, key);
   if (!kind) return json({ ok: false, reason: "unknown" }, 401);
 
   if (kind === "master") {
@@ -608,14 +898,46 @@ async function validate(env, body) {
   const info = await readKey(env, key);
   if (!info) return json({ ok: false, reason: "unknown" }, 401);
   if (info.exp && info.exp < Date.now()) return json({ ok: false, reason: "expired" }, 401);
-  if (!info.multi) {
-    if (info.hwid && info.hwid !== hwid) return json({ ok: false, reason: "device_mismatch" }, 401);
-    if (!info.hwid) {
-      info.hwid = hwid;
-      await env.KEYS_KV.put(key, JSON.stringify(info));
-    }
+  return json({ ok: true, expiresAt: info.exp || 0 });
+}
+
+async function session(env, body) {
+  const key = (body.key || "").trim().toUpperCase();
+  const hwid = (body.hwid || "").trim();
+  if (!hwid) return json({ ok: false, reason: "unknown" }, 401);
+
+  if (!(await versionOk(env, body.version))) {
+    const s = await state(env);
+    return json({ ok: false, reason: "update", minVersion: s.minVersion || 0 }, 426);
   }
-  return json({ ok: true, expiresAt: info.exp || 0, permanent: !info.exp });
+
+  const kind = kindOf(env, key);
+  if (!kind) return json({ ok: false, reason: "unknown" }, 401);
+
+  if (kind === "master") {
+    const bound = await masterBind(env, hwid);
+    if (!bound.ok) return json({ ok: false, reason: bound.reason }, 401);
+  } else {
+    const info = await readKey(env, key);
+    if (!info) return json({ ok: false, reason: "unknown" }, 401);
+    if (info.exp && info.exp < Date.now()) return json({ ok: false, reason: "expired" }, 401);
+  }
+
+  const token = block(24).toLowerCase() + block(24).toLowerCase();
+  await env.KEYS_KV.put(`tok:${token}`, JSON.stringify({ hwid, key }), { expirationTtl: 86400 });
+  return json({ ok: true, token });
+}
+
+async function tokenOk(env, request, hwid) {
+  const token = request.headers.get("t") || "";
+  if (!token) return false;
+  const raw = await env.KEYS_KV.get(`tok:${token}`);
+  if (!raw) return false;
+  try {
+    return JSON.parse(raw).hwid === hwid;
+  } catch {
+    return false;
+  }
 }
 
 export default {
@@ -627,14 +949,35 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-headers": "content-type,t,h,x-app",
+          "access-control-allow-methods": "GET,POST"
+        }
+      });
+    }
+
     if (path === "/health") return json({ ok: true });
 
     if (path === "/diag") {
+      let kv = false;
+      let probe = "";
+      try {
+        await env.KEYS_KV.put("probe", "1");
+        kv = (await env.KEYS_KV.get("probe")) === "1";
+        await env.KEYS_KV.delete("probe");
+      } catch (e) {
+        probe = String(e);
+      }
       return json({
-        kv: !!env.KEYS_KV,
+        kv,
+        probe,
         token: !!env.BOT_TOKEN,
         masterTail: masterOf(env).slice(-4),
-        minVersion: (await state(env)).minVersion || 0
+        minVersion: (await state(env)).minVersion || 0,
+        grupo: env.GRUPO || null
       });
     }
 
@@ -644,92 +987,56 @@ export default {
     }
 
     if (path === "/validate" && request.method === "POST") {
-      if ((request.headers.get("x-app-secret") || "") !== APP_SECRET) return json({ ok: false, reason: "unauthorized" }, 401);
-      if (!(await versionOk(request, env))) return json({ ok: false, reason: "outdated" }, 401);
-      let body = {};
-      try { body = await request.json(); } catch { return json({ ok: false, reason: "body" }, 400); }
-      return validate(env, body);
+      if ((request.headers.get("x-app") || "") !== APP_SECRET) return json({ ok: false, reason: "app" }, 401);
+      return validate(env, await request.json().catch(() => ({})));
     }
 
-    if (path === "/tg" && request.method === "POST") {
-      const hook = env.WEBHOOK_SECRET || HOOK_FALLBACK;
-      if (request.headers.get("x-telegram-bot-api-secret-token") !== hook) return json({ ok: false }, 401);
-      let update = {};
-      try { update = await request.json(); } catch { return json({ ok: true }); }
-      try {
-        if (update.callback_query) await onCallback(env, update.callback_query);
-        else if (update.message?.new_chat_members) await onJoin(env, update.message);
-        else if (update.message?.document) await onDocument(env, update.message);
-        else if (update.message) await onText(env, update.message);
-      } catch (e) {
-        return json({ ok: false, err: String(e) }, 500);
-      }
-      return json({ ok: true });
+    if (path === "/session" && request.method === "POST") {
+      if ((request.headers.get("x-app") || "") !== APP_SECRET) return json({ ok: false, reason: "app" }, 401);
+      return session(env, await request.json().catch(() => ({})));
     }
 
-    if (path === "/pass/redeem" && request.method === "POST") {
-      let body = {};
-      try { body = await request.json(); } catch { return json({ ok: false, reason: "body" }, 400); }
-      const raw = await env.KEYS_KV.get(`pass:${body.pass}`);
-      if (!raw) return json({ ok: false, reason: "pass" }, 401);
-      const pass = JSON.parse(raw);
-      if (pass.exp < Date.now()) return json({ ok: false, reason: "pass_expired" }, 401);
-      if (!HOURS[pass.hours]) return json({ ok: false, reason: "pass" }, 400);
+    if (path === "/catalog") {
+      const list = await env.PACKS_KV.list({ limit: 1000 });
+      return json({ ok: true, packs: list.keys.map((k) => k.name) });
+    }
 
-      const key = await createKey(env, Date.now() + pass.hours * 3600000, false, pass.id, true, pass.hours);
-      await env.KEYS_KV.delete(`pass:${body.pass}`);
-      await env.KEYS_KV.put(`cd:${pass.id}`, String(Date.now() + HOURS[pass.hours] * 3600000));
-      return json({ ok: true, key, hours: pass.hours });
+    if (path.startsWith("/pkg/")) {
+      const name = path.slice(5);
+      const h = request.headers.get("h") || "";
+      if (!h) return json({ ok: false, reason: "hwid" }, 401);
+      if (!(await tokenOk(env, request, h))) return json({ ok: false, reason: "token" }, 401);
+      const buf = await env.PACKS_KV.get(name, "arrayBuffer");
+      if (!buf) return json({ ok: false, reason: "missing" }, 404);
+      return new Response(buf, {
+        headers: { "content-type": "application/octet-stream", "cache-control": "private, max-age=86400" }
+      });
+    }
+
+    if (path === "/pass/redeem") {
+      const pass = (url.searchParams.get("p") || "").toLowerCase();
+      if (!pass) return json({ ok: false, reason: "pass" }, 400);
+      const out = await redeemPass(env, pass);
+      if (!out.ok) return json(out, 400);
+      return json(out);
     }
 
     if (path === "/admin/master-reset") {
-      if (!adminOk(url, env)) return json({ ok: false }, 401);
+      if ((request.headers.get("x-gate") || "") !== (env.GATE_SECRET || GATE_FALLBACK)) {
+        return json({ ok: false }, 401);
+      }
       await env.KEYS_KV.delete("master:hwid");
       return json({ ok: true });
     }
 
-    if (path === "/catalog") {
-      const payload = await verify(env, url.searchParams.get("t"));
-      if (!payload) return json({ ok: false, reason: "session" }, 401);
-      return json({ ok: true, packages: PACKS });
-    }
-
-    if (path === "/session" && request.method === "POST") {
-      if (!(await versionOk(request, env))) return json({ ok: false, reason: "outdated" }, 401);
-      let body = {};
-      try { body = await request.json(); } catch { return json({ ok: false, reason: "body" }, 400); }
-
-      const key = (body.key || "").trim().toUpperCase();
-      const hwid = (body.hwid || "").trim();
-      if (!hwid) return json({ ok: false, reason: "hwid" }, 400);
-
-      const kind = kindOf(key, env);
-      if (!kind) return json({ ok: false, reason: "unknown" }, 401);
-
-      if (kind === "master") {
-        const bound = await masterBind(env, hwid);
-        if (!bound.ok) return json({ ok: false, reason: bound.reason }, 401);
-      } else {
-        const out = await validate(env, { key, hwid });
-        const data = await out.json();
-        if (!data.ok) return json({ ok: false, reason: data.reason }, 401);
-      }
-
-      const exp = Math.floor(Date.now() / 1000) + TTL;
-      return json({ ok: true, token: await sign(env, { hwid, exp }), tier: kind, exp });
-    }
-
-    if (path.startsWith("/pkg/")) {
-      const name = path.slice(5).replace(/\.3106$/, "");
-      if (!/^[a-z0-9_]+$/.test(name)) return json({ ok: false, reason: "name" }, 400);
-      const payload = await verify(env, url.searchParams.get("t"));
-      if (!payload) return json({ ok: false, reason: "session" }, 401);
-      const hwid = url.searchParams.get("h");
-      if (!hwid || hwid !== payload.hwid) return json({ ok: false, reason: "device" }, 403);
-      if (!allows(name)) return json({ ok: false, reason: "plan" }, 403);
-      const buf = await env.PACKS_KV.get(name, "arrayBuffer");
-      if (!buf) return json({ ok: false, reason: "missing" }, 404);
-      return new Response(buf, { headers: { "content-type": "application/octet-stream", "cache-control": "private, max-age=86400" } });
+    if (path === "/tg" && request.method === "POST") {
+      const secret = request.headers.get("x-telegram-bot-api-secret-token") || "";
+      if (secret !== (env.WEBHOOK_SECRET || "")) return json({ ok: false }, 401);
+      const update = await request.json().catch(() => ({}));
+      if (update.callback_query) await onCallback(env, update.callback_query);
+      else if (update.message?.new_chat_members) await onJoin(env, update.message);
+      else if (update.message) await onText(env, update.message);
+      return json({ ok: true });
     }
 
     return json({ ok: false, reason: "route" }, 404);
