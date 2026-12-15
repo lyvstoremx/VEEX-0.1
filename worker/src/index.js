@@ -187,7 +187,7 @@ const send = (env, chat, text, kb) =>
   tg(env, "sendMessage", { chat_id: chat, text, parse_mode: "HTML", reply_markup: kb, disable_web_page_preview: true });
 
 const edit = (env, chat, mid, text, kb) =>
-  tg(env, "editMessageText", { chat_id: chat, mid, text, parse_mode: "HTML", reply_markup: kb, disable_web_page_preview: true });
+  tg(env, "editMessageText", { chat_id: chat, message_id: mid, text, parse_mode: "HTML", reply_markup: kb, disable_web_page_preview: true });
 
 const answer = (env, id, text) => tg(env, "answerCallbackQuery", { callback_query_id: id, text });
 
@@ -277,6 +277,7 @@ async function freeScreen(env, chat, mid) {
     if (!okGrupo) faltan.push("el grupo");
     const rows = [];
     if (!okCanal) rows.push([{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }]);
+    if (!okGrupo && env.GRUPO) rows.push([{ text: "💬 GRUPO", url: "https://t.me/brouhscheat" }]);
     rows.push([{ text: "✅ YA ESTOY", callback_data: "gratis" }]);
     rows.push(backRow("m"));
     return edit(env, chat, mid,
@@ -308,11 +309,65 @@ async function issuePass(env, id, hours) {
   return pass;
 }
 
+// ---------- grupo ----------
+
+async function onGroup(env, msg) {
+  const chat = msg.chat.id;
+  const user = msg.from;
+  if (!user || user.is_bot) return;
+
+  const member = await tg(env, "getChatMember", { chat_id: chat, user_id: user.id });
+  const st = member?.result?.status;
+  if (st === "creator" || st === "administrator") return;
+
+  const text = msg.text || msg.caption || "";
+  const link = msg.entities?.some((e) => e.type === "url" || e.type === "text_link")
+    || /(https?:\/\/|www\.|t\.me\/|@[a-zA-Z0-9_]{4,})/i.test(text);
+  if (!link) return;
+
+  await tg(env, "deleteMessage", { chat_id: chat, message_id: msg.message_id });
+
+  const key = `warn:${chat}:${user.id}`;
+  const n = Number((await env.KEYS_KV.get(key)) || 0) + 1;
+  const men = `<a href="tg://user?id=${user.id}">${user.first_name}</a>`;
+
+  if (n <= 3) {
+    await env.KEYS_KV.put(key, String(n), { expirationTtl: 86400 });
+    const aviso = n === 3
+      ? `⚠️ ${men}, último aviso. Al siguiente enlace te expulso.`
+      : `⚠️ ${men}, no se permiten enlaces. Aviso ${n}/3.`;
+    const r = await send(env, chat, aviso, null);
+    const mid = r?.result?.message_id;
+    if (mid) setTimeout(() => tg(env, "deleteMessage", { chat_id: chat, message_id: mid }), 12000);
+    return;
+  }
+
+  await env.KEYS_KV.delete(key);
+  await tg(env, "banChatMember", { chat_id: chat, user_id: user.id });
+  await tg(env, "unbanChatMember", { chat_id: chat, user_id: user.id, only_if_banned: true });
+  const r = await send(env, chat, `🚫 ${men} expulsado por enlaces.`, null);
+  const mid = r?.result?.message_id;
+  if (mid) setTimeout(() => tg(env, "deleteMessage", { chat_id: chat, message_id: mid }), 12000);
+}
+
+async function onJoin(env, msg) {
+  const chat = msg.chat.id;
+  for (const u of msg.new_chat_members || []) {
+    if (u.is_bot) continue;
+    const men = `<a href="tg://user?id=${u.id}">${u.first_name}</a>`;
+    const r = await send(env, chat,
+      `👋 ${men}\n\nKey gratis: /gratis\nComprar: ${CONTACT}`,
+      kb([[{ text: "🆓 KEY GRATIS", url: `${BOT}?start=gratis` }]]));
+    const mid = r?.result?.message_id;
+    if (mid) setTimeout(() => tg(env, "deleteMessage", { chat_id: chat, message_id: mid }), 20000);
+  }
+}
+
 // ---------- promos ----------
 
 async function promoConfig(env) {
   const raw = await env.KEYS_KV.get("promo:cfg");
-  const base = { on: false, hours: 6 };
+  const base = { on: true, hours: 6 };
   if (!raw) return base;
   try { return { ...base, ...JSON.parse(raw) }; } catch { return base; }
 }
@@ -324,7 +379,10 @@ async function promoList(env) {
 }
 
 async function promoSend(env, text) {
-  await send(env, env.CANAL || CANAL, text, kb([[{ text: "🆓 SACAR KEY", url: BOT }]]));
+  await send(env, env.CANAL || CANAL, text, kb([
+    [{ text: "🆓 KEY GRATIS", url: `${BOT}?start=gratis` }],
+    [{ text: "💳 COMPRAR", url: CONTACT }]
+  ]));
 }
 
 async function promoRun(env) {
@@ -502,6 +560,9 @@ async function onDocument(env, msg) {
 async function onText(env, msg) {
   const chat = msg.chat.id;
   const text = (msg.text || "").trim();
+  const grupo = msg.chat.type === "group" || msg.chat.type === "supergroup";
+  if (grupo) return onGroup(env, msg);
+
   const r = await role(env, chat);
 
   if (text.startsWith("/start")) {
@@ -597,6 +658,7 @@ export default {
       try { update = await request.json(); } catch { return json({ ok: true }); }
       try {
         if (update.callback_query) await onCallback(env, update.callback_query);
+        else if (update.message?.new_chat_members) await onJoin(env, update.message);
         else if (update.message?.document) await onDocument(env, update.message);
         else if (update.message) await onText(env, update.message);
       } catch (e) {
