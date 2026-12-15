@@ -134,7 +134,7 @@ function hoursOf(key) {
 }
 
 async function readKey(env, key) {
-  const raw = await env.KEYS_KV.get(`k:${key}`);
+  const raw = (await env.KEYS_KV.get(key)) || (await env.KEYS_KV.get(`k:${key}`));
   if (!raw) return null;
   try {
     return JSON.parse(raw);
@@ -143,20 +143,34 @@ async function readKey(env, key) {
   }
 }
 
+async function putKey(env, key, info) {
+  await env.KEYS_KV.put(key, JSON.stringify(info));
+}
+
+async function delKey(env, key) {
+  await env.KEYS_KV.delete(key);
+  await env.KEYS_KV.delete(`k:${key}`);
+}
+
+async function allKeys(env) {
+  const a = await env.KEYS_KV.list({ limit: 1000, prefix: "VEEX-" });
+  const b = await env.KEYS_KV.list({ limit: 1000, prefix: "k:VEEX-" });
+  const out = new Set(a.keys.map((x) => x.name));
+  for (const x of b.keys) out.add(x.name.slice(2));
+  return [...out];
+}
+
 async function createKey(env, opts, by) {
   const key = opts.free
     ? `VEEX-FREE-${opts.hours}HRS-${block(4)}-${block(4)}`
     : `VEEX-${block(4)}-${block(4)}-${block(4)}-${block(4)}-${block(4)}`;
-  await env.KEYS_KV.put(
-    `k:${key}`,
-    JSON.stringify({
-      exp: opts.dur ? Date.now() + opts.dur : 0,
-      dur: opts.dur || 0,
-      free: !!opts.free,
-      by: String(by || 0),
-      created: Date.now()
-    })
-  );
+  await putKey(env, key, {
+    exp: opts.dur ? Date.now() + opts.dur : 0,
+    dur: opts.dur || 0,
+    free: !!opts.free,
+    by: String(by || 0),
+    created: Date.now()
+  });
   return key;
 }
 
@@ -164,7 +178,7 @@ async function resetKey(env, key) {
   const info = await readKey(env, key);
   if (!info) return false;
   info.exp = info.dur ? Date.now() + info.dur : 0;
-  await env.KEYS_KV.put(`k:${key}`, JSON.stringify(info));
+  await putKey(env, key, info);
   return true;
 }
 
@@ -182,7 +196,8 @@ async function isReseller(env, id) {
 }
 
 async function role(env, id) {
-  if (String(id) === adminOf(env)) return "admin";
+  const ids = [env.ADMIN_ID, env.ADMIN, ADMIN_ID].filter(Boolean).map(String);
+  if (ids.includes(String(id))) return "admin";
   if (await isReseller(env, id)) return "reseller";
   return "user";
 }
@@ -196,12 +211,10 @@ async function inChat(env, chatId, userId) {
 
 // ---------- menús ----------
 
-const WELCOME = `🖤 <b>VEEX · EXTERNAL</b>
+const WELCOME = `🖤 <b>VEEX</b>
 
-Parches para Free Fire, sin jailbreak.
-
-🎬 <b>Key gratis</b>: mira anuncios y entras 3, 6 o 12 horas.
-💳 <b>Sin anuncios</b>: compra y olvídate.
+🎬 Key gratis · mira anuncios
+💳 Comprar · sin anuncios
 
 Elige:`;
 
@@ -357,8 +370,7 @@ async function keyDetail(env, chat, mid, key, back) {
 
 async function keysList(env, chat, mid, page) {
   const p = Math.max(0, Number(page) || 0);
-  const list = await env.KEYS_KV.list({ limit: 1000, prefix: "VEEX-" });
-  const names = list.keys.map((k) => k.name).reverse();
+  const names = (await allKeys(env)).reverse();
   const slice = names.slice(p * 10, p * 10 + 10);
   if (!slice.length) return edit(env, chat, mid, "Sin keys.", kb([backRow("m")]));
   const rows = slice.map((k) => [{ text: k, callback_data: `d:${k}` }]);
@@ -372,11 +384,10 @@ async function keysList(env, chat, mid, page) {
 
 async function resKeys(env, chat, mid, page) {
   const p = Math.max(0, Number(page) || 0);
-  const list = await env.KEYS_KV.list({ limit: 1000, prefix: "VEEX-" });
   const mias = [];
-  for (const e of list.keys) {
-    const info = await readKey(env, e.name);
-    if (info && info.by === String(chat)) mias.push(e.name);
+  for (const k of await allKeys(env)) {
+    const info = await readKey(env, k);
+    if (info && info.by === String(chat)) mias.push(k);
   }
   const slice = mias.reverse().slice(p * 10, p * 10 + 10);
   if (!slice.length) return edit(env, chat, mid, "Todavía no has creado keys.", kb([backRow("m")]));
@@ -390,11 +401,11 @@ async function resKeys(env, chat, mid, page) {
 }
 
 async function stats(env) {
-  const list = await env.KEYS_KV.list({ limit: 1000, prefix: "VEEX-" });
+  const todas = await allKeys(env);
   let vivas = 0;
   let gratis = 0;
-  for (const e of list.keys) {
-    const info = await readKey(env, e.name);
+  for (const k of todas) {
+    const info = await readKey(env, k);
     if (!info) continue;
     if (!info.exp || info.exp > Date.now()) {
       vivas++;
@@ -403,7 +414,7 @@ async function stats(env) {
   }
   const res = await env.KEYS_KV.list({ limit: 1000, prefix: "res:" });
   const s = await state(env);
-  return `📊 <b>Stats</b>\n\nKeys vivas: ${vivas}\nDe esas gratis: ${gratis}\nTotal registradas: ${list.keys.length}\nRevendedores: ${res.keys.length}\nminVersion: ${s.minVersion || 0}`;
+  return `📊 <b>Stats</b>\n\nKeys vivas: ${vivas}\nDe esas gratis: ${gratis}\nTotal registradas: ${todas.length}\nRevendedores: ${res.keys.length}\nminVersion: ${s.minVersion || 0}`;
 }
 
 // ---------- revendedores ----------
@@ -439,13 +450,12 @@ async function revDetail(env, chat, mid, id) {
 }
 
 async function banKeys(env, id) {
-  const list = await env.KEYS_KV.list({ limit: 1000, prefix: "VEEX-" });
   let n = 0;
-  for (const e of list.keys) {
-    const info = await readKey(env, e.name);
+  for (const k of await allKeys(env)) {
+    const info = await readKey(env, k);
     if (!info) continue;
     if (String(info.by) !== String(id)) continue;
-    await env.KEYS_KV.delete(e.name);
+    await delKey(env, k);
     n++;
   }
   return n;
@@ -682,7 +692,7 @@ async function onCallback(env, cq) {
   }
 
   if (head === "x") {
-    await env.KEYS_KV.delete(`k:${data.slice(2)}`);
+    await delKey(env, data.slice(2));
     return edit(env, chat, mid, "🗑 Eliminada.", kb([backRow(r === "reseller" ? "rk:0" : "k:0")]));
   }
 
@@ -827,7 +837,12 @@ async function onText(env, msg) {
 
   if (grupo) {
     if (text.startsWith("/")) {
-      return send(env, chat, "👉 @Brouhsresellers_bot", kb([[{ text: "ABRIR BOT", url: `${BOT}?start=gratis` }]]));
+      return send(
+        env,
+        chat,
+        "👉 @Brouhsresellers_bot",
+        kb([[{ text: "ABRIR BOT", url: `${BOT}?start=gratis` }]])
+      );
     }
     return onGroup(env, msg);
   }
@@ -847,7 +862,7 @@ async function onText(env, msg) {
     return send(
       env,
       chat,
-      `kv ${!!env.KEYS_KV}\nmasterTail ${masterOf(env).slice(-4)}\nminVersion ${(await state(env)).minVersion || 0}\ngrupo ${env.GRUPO || "falta"}`
+      `kv ${!!env.KEYS_KV}\nmasterTail ${masterOf(env).slice(-4)}\nminVersion ${(await state(env)).minVersion || 0}\ngrupo ${env.GRUPO || "falta"}\nadmin ${adminOf(env)}`
     );
   }
 
