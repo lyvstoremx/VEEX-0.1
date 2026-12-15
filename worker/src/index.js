@@ -228,23 +228,22 @@ async function state(env) {
 
 // ---------- menús ----------
 
-function publicKb() {
-  return kb([
-    [{ text: "🆓 KEY GRATIS", callback_data: "gratis" }],
-    [{ text: "💳 COMPRAR KEY", url: CONTACT }],
-    [{ text: "🤝 SER REVENDEDOR", url: CONTACT }],
-    [{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }]
-  ]);
-}
-
-const WELCOME = `🖤 <b>VEEX · EXTERNAL V2</b>
-
-Parches para Free Fire, sin jailbreak.
+const WELCOME = `VEEX · EXTERNAL
 
 🎬 <b>Key gratis</b>: mira anuncios y entras 3, 6 o 12 horas.
 💳 <b>Sin anuncios</b>: compra y olvídate.
 
 Elige:`;
+
+function publicKb() {
+  return kb([
+    [{ text: "🆓 KEY GRATIS", callback_data: "gratis" }],
+    [{ text: "💳 COMPRAR KEY", url: CONTACT }],
+    [{ text: "🤝 SER REVENDEDOR", url: CONTACT }],
+    [{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }],
+    contactRow()
+  ]);
+}
 
 function adminKb() {
   return kb([
@@ -259,9 +258,8 @@ function adminKb() {
 async function menu(env, chat, mid) {
   const r = await role(env, chat);
   if (r === "admin") {
-    const text = "VEEX · ADMIN";
     const keyboard = adminKb();
-    return mid ? edit(env, chat, mid, text, keyboard) : send(env, chat, text, keyboard);
+    return mid ? edit(env, chat, mid, "VEEX · ADMIN", keyboard) : send(env, chat, "VEEX · ADMIN", keyboard);
   }
   return mid ? edit(env, chat, mid, WELCOME, publicKb()) : send(env, chat, WELCOME, publicKb());
 }
@@ -277,20 +275,21 @@ async function freeScreen(env, chat, mid) {
     const faltan = [];
     if (!okCanal) faltan.push("el canal");
     if (!okGrupo) faltan.push("el grupo");
+    const rows = [];
+    if (!okCanal) rows.push([{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }]);
+    rows.push([{ text: "✅ YA ESTOY", callback_data: "gratis" }]);
+    rows.push(backRow("m"));
     return edit(env, chat, mid,
       `Para la key gratis necesitas estar en ${faltan.join(" y ")}.\n\nEntra y vuelve a intentar.`,
-      kb([
-        ...(okCanal ? [] : [[{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }]]),
-        ...(okGrupo && env.GRUPO ? [] : []),
-        [{ text: "✅ YA ESTOY", callback_data: "gratis" }],
-        backRow("m")
-      ]));
+      kb(rows));
   }
 
   const cd = Number((await env.KEYS_KV.get(`cd:${id}`)) || 0);
   if (cd > Date.now()) {
     const min = Math.ceil((cd - Date.now()) / 60000);
-    return edit(env, chat, mid, `Ya reclamaste hoy.\nVuelve en <b>${Math.floor(min / 60)}h ${min % 60}m</b>.`, kb([backRow("m")]));
+    return edit(env, chat, mid,
+      `Ya reclamaste.\nVuelve en <b>${Math.floor(min / 60)}h ${min % 60}m</b>.`,
+      kb([backRow("m")]));
   }
 
   return edit(env, chat, mid,
@@ -350,7 +349,7 @@ async function onCallback(env, cq) {
   const mid = cq.message.message_id;
   const data = cq.data;
   const r = await role(env, chat);
-  const [head, a, b] = data.split(":");
+  const [head, a] = data.split(":");
   await answer(env, cq.id);
 
   if (data === "m") return menu(env, chat, mid);
@@ -401,9 +400,10 @@ async function onCallback(env, cq) {
     if (r !== "admin") return;
     const list = await env.KEYS_KV.list({ limit: 200, prefix: "VEEX-" });
     if (!list.keys.length) return edit(env, chat, mid, "Sin keys.", kb([backRow("m")]));
-    const page = Math.min(Math.max(0, parseInt(a || "0", 10)), Math.ceil(list.keys.length / 8) - 1);
+    const pages = Math.ceil(list.keys.length / 8);
+    const page = Math.min(Math.max(0, parseInt(a || "0", 10)), pages - 1);
     const rows = list.keys.slice(page * 8, page * 8 + 8).map((k) => [{ text: k.name, callback_data: `d:${k.name}` }]);
-    rows.push([{ text: `${page + 1}/${Math.ceil(list.keys.length / 8)}`, callback_data: `k:${page}` }]);
+    rows.push([{ text: `${page + 1}/${pages}`, callback_data: `k:${page}` }]);
     rows.push(backRow("m"));
     return edit(env, chat, mid, `Keys: ${list.keys.length}`, kb(rows));
   }
@@ -453,13 +453,15 @@ async function onCallback(env, cq) {
     const cfg = await promoConfig(env);
     cfg.on = !cfg.on;
     await env.KEYS_KV.put("promo:cfg", JSON.stringify(cfg));
-    return onCallback(env, { ...cq, data: "promo" });
+    return edit(env, chat, mid,
+      `Promos: ${cfg.on ? "ON" : "OFF"}`,
+      kb([[{ text: cfg.on ? "⏸ Apagar" : "▶️ Encender", callback_data: "po" }], backRow("m")]));
   }
 
   if (data === "pt") {
     if (r !== "admin") return;
     await promoSend(env, "VEEX activo · 3 horas gratis\nMira un anuncio y entra.");
-    return answer(env, cq.id, "Enviada");
+    return;
   }
 
   if (data === "master") {
@@ -473,7 +475,7 @@ async function onCallback(env, cq) {
   if (data === "mres") {
     if (r !== "admin") return;
     await env.KEYS_KV.delete("master:hwid");
-    return onCallback(env, { ...cq, data: "master" });
+    return edit(env, chat, mid, "🛡 Reset hecho", kb([backRow("m")]));
   }
 
   if (data === "up") {
@@ -508,7 +510,6 @@ async function onText(env, msg) {
   }
   if (text === "/menu") return menu(env, chat, 0);
   if (text === "/gratis") return freeScreen(env, chat, 0);
-  if (text === "/key") return send(env, chat, WELCOME, publicKb());
 
   if (r === "admin" && text.startsWith("/promo")) {
     const [, sub, ...resto] = text.split(" ");
