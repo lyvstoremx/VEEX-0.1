@@ -1,6 +1,6 @@
-// VEEX · worker sin planes — key gratis con pases, revendedores, anti-link, promos
-// App: /health /diag /state /validate /session /catalog /pkg/<n> /pass/redeem
-// Bot: panel admin, gratis con pases, revendedores, moderación, bienvenidas, promos
+// VEEX · worker sin planes — gratis con pases y anuncios, revendedores, anti-link, promos
+// App: /health /diag /state /validate /session /catalog /pkg/<n> /pass/redeem /pass/claim
+// Bot: panel admin, gratis con anuncios, revendedores, moderación, bienvenidas, promos
 
 const APP_SECRET = "VEEX-APP-K3X9";
 const ADMIN_ID = "8426713423";
@@ -55,7 +55,7 @@ function parseDur(txt) {
 
 const tokenOf = (env) => env.BOT_TOKEN || TOKEN_FALLBACK;
 const masterOf = (env) => env.MASTER || MASTER_FALLBACK;
-const adminOf = (env) => String(env.ADMIN || ADMIN_ID);
+const adminOf = (env) => String(env.ADMIN_ID || env.ADMIN || ADMIN_ID);
 
 async function tg(env, method, body) {
   const res = await fetch(`https://api.telegram.org/bot${tokenOf(env)}/${method}`, {
@@ -338,9 +338,8 @@ async function redeemPass(env, pass) {
 async function keyDetail(env, chat, mid, key, back) {
   const info = await readKey(env, key);
   if (!info) return edit(env, chat, mid, "No existe.", kb([backRow(back)]));
-  const propio = info.by === String(chat);
   const r = await role(env, chat);
-  const puede = r === "admin" || propio;
+  const puede = r === "admin" || info.by === String(chat);
   const rows = [];
   if (puede) {
     rows.push([{ text: "♻️ Reset", callback_data: `rst:${key}` }]);
@@ -503,8 +502,8 @@ async function onJoin(env, msg) {
     const r = await send(
       env,
       chat,
-      `👋 ${men}\n\nKey gratis: /gratis\nComprar: ${CONTACT}`,
-      kb([[{ text: "🆓 KEY GRATIS", url: `${BOT}?start=gratis` }]])
+      `👋 ${men}\n\n👉 @Brouhsresellers_bot`,
+      kb([[{ text: "ABRIR BOT", url: `${BOT}?start=gratis` }]])
     );
     const mid = r?.result?.message_id;
     if (mid) setTimeout(() => tg(env, "deleteMessage", { chat_id: chat, message_id: mid }), 20000);
@@ -589,6 +588,60 @@ async function promoPanel(env, chat, mid) {
   );
 }
 
+// ---------- página de anuncios ----------
+
+function adPage(error, ads, pass) {
+  const html = `<!doctype html><html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VEEX · key gratis</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:#fff;font:16px/1.5 -apple-system,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center}
+h1{font-size:20px;letter-spacing:.18em;font-weight:800;margin:0 0 6px}
+p{color:#9a9a9a;margin:0 0 20px;font-size:14px}
+#n{font-size:56px;font-weight:800;margin:8px 0 4px}
+#ad{width:100%;max-width:420px;min-height:120px;border:1px solid #222;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#444;font-size:12px;margin:0 0 18px}
+#key{font:600 15px ui-monospace,monospace;background:#111;border:1px solid #262626;border-radius:12px;padding:16px;width:100%;max-width:420px;word-break:break-all;display:none;margin-bottom:16px}
+#btn{background:#fff;color:#000;border:0;border-radius:12px;padding:16px 28px;font-weight:800;letter-spacing:.1em;font-size:14px;width:100%;max-width:420px}
+#btn:disabled{background:#1a1a1a;color:#555}
+</style>
+<body>
+<h1>VEEX</h1>
+${error ? `<p>${error}</p>` : `<p id="sub">Anuncio <b id="cur">1</b> de ${ads}</p>`}
+<div id="ad">anuncio</div>
+<div id="n">${error ? "—" : "15"}</div>
+<button id="btn" disabled>ESPERA</button>
+<div id="key"></div>
+<script>
+const pass=${JSON.stringify(pass)}, total=${error ? 0 : ads};
+let cur=0, left=15;
+const n=document.getElementById("n"), btn=document.getElementById("btn"),
+curEl=document.getElementById("cur"), sub=document.getElementById("sub"), ad=document.getElementById("ad");
+function tick(){
+  if(!total) return;
+  n.textContent=left;
+  if(left>0){ left--; setTimeout(tick,1000); return; }
+  cur++;
+  if(cur<total){ left=15; curEl.textContent=cur+1; ad.textContent="anuncio "+(cur+1); tick(); return; }
+  sub.textContent="Listo"; n.textContent="✓";
+  btn.disabled=false; btn.textContent="VER MI KEY";
+}
+tick();
+btn.onclick=async()=>{
+  btn.disabled=true; btn.textContent="...";
+  const r=await fetch("/pass/claim?p="+pass);
+  const d=await r.json().catch(()=>({}));
+  if(!d.ok){ btn.textContent="ERROR"; sub.textContent=d.reason||"falló"; return; }
+  const k=document.getElementById("key");
+  k.style.display="block"; k.textContent=d.key;
+  btn.textContent="COPIAR"; btn.disabled=false;
+  btn.onclick=()=>{navigator.clipboard.writeText(d.key); btn.textContent="COPIADO";};
+};
+</script>
+</body></html>`;
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
 // ---------- callbacks ----------
 
 async function onCallback(env, cq) {
@@ -615,7 +668,6 @@ async function onCallback(env, cq) {
     );
   }
 
-  // detalle de key (admin y revendedor)
   if (head === "d") return keyDetail(env, chat, mid, data.slice(2), r === "reseller" ? "rk:0" : "k:0");
 
   if (head === "rst") {
@@ -718,7 +770,13 @@ async function onCallback(env, cq) {
     if (data === "rev") return revList(env, chat, mid);
     if (data === "revadd") {
       await env.KEYS_KV.put(`sess:${chat}`, "revadd", { expirationTtl: 300 });
-      return edit(env, chat, mid, "Manda <code>ID DURACIÓN</code>\nEjemplo: <code>638383883 30d</code>", kb([backRow("rev")]));
+      return edit(
+        env,
+        chat,
+        mid,
+        "Manda <code>ID DURACIÓN</code>\nEjemplo: <code>638383883 30d</code>",
+        kb([backRow("rev")])
+      );
     }
     if (head === "rv") return revDetail(env, chat, mid, a);
     if (head === "rvx") {
@@ -769,17 +827,14 @@ async function onText(env, msg) {
 
   if (grupo) {
     if (text.startsWith("/")) {
-      return send(
-        env,
-        chat,
-        "🆓 La key gratis se saca en el privado del bot.",
-        kb([[{ text: "ABRIR BOT", url: `${BOT}?start=gratis` }]])
-      );
+      return send(env, chat, "👉 @Brouhsresellers_bot", kb([[{ text: "ABRIR BOT", url: `${BOT}?start=gratis` }]]));
     }
     return onGroup(env, msg);
   }
 
   const r = await role(env, chat);
+
+  if (text === "/id") return send(env, chat, `<code>${chat}</code>`);
 
   if (text.startsWith("/start")) {
     if (text.includes("gratis")) return freeScreen(env, chat, 0);
@@ -977,7 +1032,8 @@ export default {
         token: !!env.BOT_TOKEN,
         masterTail: masterOf(env).slice(-4),
         minVersion: (await state(env)).minVersion || 0,
-        grupo: env.GRUPO || null
+        grupo: env.GRUPO || null,
+        admin: adminOf(env)
       });
     }
 
@@ -1016,13 +1072,24 @@ export default {
     if (path === "/pass/redeem") {
       const pass = (url.searchParams.get("p") || "").toLowerCase();
       if (!pass) return json({ ok: false, reason: "pass" }, 400);
+      const raw = await env.KEYS_KV.get(`pass:${pass}`);
+      if (!raw) return adPage("Pase inválido o ya usado.", 0, pass);
+      let info = {};
+      try {
+        info = JSON.parse(raw);
+      } catch {}
+      return adPage(null, ADS[info.hours] || 2, pass);
+    }
+
+    if (path === "/pass/claim") {
+      const pass = (url.searchParams.get("p") || "").toLowerCase();
+      if (!pass) return json({ ok: false, reason: "pass" }, 400);
       const out = await redeemPass(env, pass);
-      if (!out.ok) return json(out, 400);
-      return json(out);
+      return json(out, out.ok ? 200 : 400);
     }
 
     if (path === "/admin/master-reset") {
-      if ((request.headers.get("x-gate") || "") !== (env.GATE_SECRET || GATE_FALLBACK)) {
+      if ((request.headers.get("x-gate") || "") !== (env.GATE_SECRET || "veeex-gate-2026-lyvstoremx-9f3a")) {
         return json({ ok: false }, 401);
       }
       await env.KEYS_KV.delete("master:hwid");
