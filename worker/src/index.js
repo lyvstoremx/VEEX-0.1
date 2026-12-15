@@ -1,6 +1,6 @@
-// VEEX · worker sin planes — gratis con pases y anuncios, revendedores, anti-link, promos
-// App: /health /diag /state /validate /session /catalog /pkg/<n> /pass/redeem /pass/claim
-// Bot: panel admin, gratis con anuncios, revendedores, moderación, bienvenidas, promos
+// VEEX · worker — gratis por dispositivo en la app, ventas y moderación en el bot
+// App: /health /diag /state /validate /session /catalog /pkg/<n> /free/status /free/issue
+// Bot: panel admin, revendedores, anti-link, bienvenidas, promos
 
 const APP_SECRET = "VEEX-APP-K3X9";
 const ADMIN_ID = "8426713423";
@@ -8,12 +8,11 @@ const CANAL = "@levibrouhs";
 const GRUPO_URL = "https://t.me/brouhscheat";
 const CONTACT = "https://t.me/levibrouh";
 const BOT = "https://t.me/Brouhsresellers_bot";
-const BASE = "https://veeex-gate.lyvstoremxweb.workers.dev";
 const MASTER_FALLBACK = "LEVI-9F4K-2XQ7-R3MZ";
 const TOKEN_FALLBACK = "9265451183:AAGkhPWPfqZRDg1lEx6a5qiOXk1XCEaaNhM";
 
+// horas de la key gratis -> horas de castigo
 const HOURS = { 3: 6, 6: 12, 12: 24 };
-const ADS = { 3: 2, 6: 5, 12: 10 };
 
 const FREE_RE = /^VEEX-FREE-(\d+)HRS-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 const PAID_RE = /^VEEX(?:-[A-Z0-9]{4}){5}$/;
@@ -128,11 +127,6 @@ function kindOf(env, key) {
   return null;
 }
 
-function hoursOf(key) {
-  const m = FREE_RE.exec((key || "").trim().toUpperCase());
-  return m ? Number(m[1]) : 0;
-}
-
 async function readKey(env, key) {
   const raw = (await env.KEYS_KV.get(key)) || (await env.KEYS_KV.get(`k:${key}`));
   if (!raw) return null;
@@ -202,25 +196,17 @@ async function role(env, id) {
   return "user";
 }
 
-async function inChat(env, chatId, userId) {
-  if (!chatId) return false;
-  const r = await tg(env, "getChatMember", { chat_id: chatId, user_id: userId });
-  const st = r?.result?.status;
-  return st === "creator" || st === "administrator" || st === "member";
-}
-
 // ---------- menús ----------
 
 const WELCOME = `🖤 <b>VEEX</b>
 
-🎬 Key gratis · mira anuncios
-💳 Comprar · sin anuncios
+La key gratis se saca dentro de la app.
+Aquí puedes comprar o ser revendedor.
 
 Elige:`;
 
 function publicKb() {
   return kb([
-    [{ text: "🆓 KEY GRATIS", callback_data: "gratis" }],
     [{ text: "💳 COMPRAR KEY", url: CONTACT }],
     [{ text: "🤝 SER REVENDEDOR", url: CONTACT }],
     [{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }],
@@ -263,87 +249,6 @@ async function menu(env, chat, mid) {
   }
   if (r === "reseller") return edit(env, chat, mid, RES_TEXT, resKb());
   return edit(env, chat, mid, WELCOME, publicKb());
-}
-
-// ---------- key gratis ----------
-
-async function freeScreen(env, chat, mid) {
-  const id = chat;
-  const okCanal = await inChat(env, env.CANAL || CANAL, id);
-  const okGrupo = await inChat(env, env.GRUPO, id);
-
-  if (!okCanal || !okGrupo) {
-    const faltan = [];
-    if (!okCanal) faltan.push("el canal");
-    if (!okGrupo) faltan.push("el grupo");
-    return edit(
-      env,
-      chat,
-      mid,
-      `Para la key gratis necesitas estar en ${faltan.join(" y ")}.\n\nEntra y vuelve a intentar.`,
-      kb([
-        [{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }],
-        [{ text: "💬 GRUPO", url: GRUPO_URL }],
-        [{ text: "✅ YA ESTOY", callback_data: "gratis" }],
-        backRow("m")
-      ])
-    );
-  }
-
-  const cd = Number((await env.KEYS_KV.get(`cd:${id}`)) || 0);
-  if (cd > Date.now()) {
-    const min = Math.ceil((cd - Date.now()) / 60000);
-    return edit(
-      env,
-      chat,
-      mid,
-      `Ya reclamaste.\nVuelve en <b>${Math.floor(min / 60)}h ${min % 60}m</b>.`,
-      kb([backRow("m")])
-    );
-  }
-
-  return edit(
-    env,
-    chat,
-    mid,
-    "Elige cuánto quieres:\n\n3h · 2 anuncios\n6h · 5 anuncios\n12h · 10 anuncios",
-    kb([
-      [{ text: "3 HORAS", callback_data: "ga:3" }],
-      [{ text: "6 HORAS", callback_data: "ga:6" }],
-      [{ text: "12 HORAS", callback_data: "ga:12" }],
-      backRow("m")
-    ])
-  );
-}
-
-async function issuePass(env, id, hours) {
-  const pass = block(20).toLowerCase();
-  await env.KEYS_KV.put(`pass:${pass}`, JSON.stringify({ id, hours, exp: Date.now() + 900000 }));
-  return pass;
-}
-
-async function redeemPass(env, pass) {
-  const raw = await env.KEYS_KV.get(`pass:${pass}`);
-  if (!raw) return { ok: false, reason: "pass" };
-  let info;
-  try {
-    info = JSON.parse(raw);
-  } catch {
-    return { ok: false, reason: "pass" };
-  }
-  if (info.exp < Date.now()) {
-    await env.KEYS_KV.delete(`pass:${pass}`);
-    return { ok: false, reason: "expired" };
-  }
-  const okCanal = await inChat(env, env.CANAL || CANAL, info.id);
-  const okGrupo = await inChat(env, env.GRUPO, info.id);
-  if (!okCanal || !okGrupo) return { ok: false, reason: "membership" };
-
-  const hours = Number(info.hours);
-  const key = await createKey(env, { dur: hours * 3600000, hours, free: true }, info.id);
-  await env.KEYS_KV.delete(`pass:${pass}`);
-  await env.KEYS_KV.put(`cd:${info.id}`, String(Date.now() + (HOURS[hours] || 24) * 3600000));
-  return { ok: true, key, hours };
 }
 
 // ---------- keys: detalle ----------
@@ -598,60 +503,6 @@ async function promoPanel(env, chat, mid) {
   );
 }
 
-// ---------- página de anuncios ----------
-
-function adPage(error, ads, pass) {
-  const html = `<!doctype html><html lang="es"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VEEX · key gratis</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;background:#000;color:#fff;font:16px/1.5 -apple-system,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center}
-h1{font-size:20px;letter-spacing:.18em;font-weight:800;margin:0 0 6px}
-p{color:#9a9a9a;margin:0 0 20px;font-size:14px}
-#n{font-size:56px;font-weight:800;margin:8px 0 4px}
-#ad{width:100%;max-width:420px;min-height:120px;border:1px solid #222;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#444;font-size:12px;margin:0 0 18px}
-#key{font:600 15px ui-monospace,monospace;background:#111;border:1px solid #262626;border-radius:12px;padding:16px;width:100%;max-width:420px;word-break:break-all;display:none;margin-bottom:16px}
-#btn{background:#fff;color:#000;border:0;border-radius:12px;padding:16px 28px;font-weight:800;letter-spacing:.1em;font-size:14px;width:100%;max-width:420px}
-#btn:disabled{background:#1a1a1a;color:#555}
-</style>
-<body>
-<h1>VEEX</h1>
-${error ? `<p>${error}</p>` : `<p id="sub">Anuncio <b id="cur">1</b> de ${ads}</p>`}
-<div id="ad">anuncio</div>
-<div id="n">${error ? "—" : "15"}</div>
-<button id="btn" disabled>ESPERA</button>
-<div id="key"></div>
-<script>
-const pass=${JSON.stringify(pass)}, total=${error ? 0 : ads};
-let cur=0, left=15;
-const n=document.getElementById("n"), btn=document.getElementById("btn"),
-curEl=document.getElementById("cur"), sub=document.getElementById("sub"), ad=document.getElementById("ad");
-function tick(){
-  if(!total) return;
-  n.textContent=left;
-  if(left>0){ left--; setTimeout(tick,1000); return; }
-  cur++;
-  if(cur<total){ left=15; curEl.textContent=cur+1; ad.textContent="anuncio "+(cur+1); tick(); return; }
-  sub.textContent="Listo"; n.textContent="✓";
-  btn.disabled=false; btn.textContent="VER MI KEY";
-}
-tick();
-btn.onclick=async()=>{
-  btn.disabled=true; btn.textContent="...";
-  const r=await fetch("/pass/claim?p="+pass);
-  const d=await r.json().catch(()=>({}));
-  if(!d.ok){ btn.textContent="ERROR"; sub.textContent=d.reason||"falló"; return; }
-  const k=document.getElementById("key");
-  k.style.display="block"; k.textContent=d.key;
-  btn.textContent="COPIAR"; btn.disabled=false;
-  btn.onclick=()=>{navigator.clipboard.writeText(d.key); btn.textContent="COPIADO";};
-};
-</script>
-</body></html>`;
-  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
-}
-
 // ---------- callbacks ----------
 
 async function onCallback(env, cq) {
@@ -663,20 +514,6 @@ async function onCallback(env, cq) {
   await ack(env, cq.id);
 
   if (data === "m") return menu(env, chat, mid);
-  if (data === "gratis") return freeScreen(env, chat, mid);
-
-  if (head === "ga") {
-    const hours = Number(a);
-    if (!HOURS[hours]) return edit(env, chat, mid, "Duración inválida.", kb([backRow("gratis")]));
-    const pass = await issuePass(env, chat, hours);
-    return edit(
-      env,
-      chat,
-      mid,
-      `🎬 <b>${hours} horas · ${ADS[hours]} anuncios</b>\n\nTu pase:\n<code>${pass}</code>\n\nVale 15 minutos. Se gasta al canjearlo.`,
-      kb([[{ text: "CANJEAR", url: `${BASE}/pass/redeem?p=${pass}` }], backRow("gratis")])
-    );
-  }
 
   if (head === "d") return keyDetail(env, chat, mid, data.slice(2), r === "reseller" ? "rk:0" : "k:0");
 
@@ -808,7 +645,7 @@ async function onCallback(env, cq) {
       if (a === "mas") cfg.hours = Math.min(72, cfg.hours + 1);
       if (a === "menos") cfg.hours = Math.max(1, cfg.hours - 1);
       if (a === "test") {
-        await promoSend(env, "PRUEBA · key gratis con anuncio");
+        await promoSend(env, "PRUEBA · key gratis en la app");
         return edit(env, chat, mid, "Enviada.", kb([backRow("promo")]));
       }
       if (a === "add") {
@@ -851,12 +688,16 @@ async function onText(env, msg) {
 
   if (text === "/id") return send(env, chat, `<code>${chat}</code>`);
 
-  if (text.startsWith("/start")) {
-    if (text.includes("gratis")) return freeScreen(env, chat, 0);
-    return menu(env, chat, 0);
-  }
+  if (text.startsWith("/start")) return menu(env, chat, 0);
   if (text === "/menu") return menu(env, chat, 0);
-  if (text === "/gratis" || text === "/key") return freeScreen(env, chat, 0);
+  if (text === "/gratis" || text === "/key") {
+    return send(
+      env,
+      chat,
+      "La key gratis se saca dentro de la app.",
+      kb([[{ text: "💳 COMPRAR", url: CONTACT }]])
+    );
+  }
 
   if (r === "admin" && text === "/diag") {
     return send(
@@ -917,7 +758,7 @@ async function onText(env, msg) {
       return send(env, chat, `Quedan ${list.length}`);
     }
     if (sub === "test") {
-      await promoSend(env, "PRUEBA · key gratis con anuncio");
+      await promoSend(env, "PRUEBA · key gratis en la app");
       return send(env, chat, "Enviada");
     }
     return send(env, chat, "/promo on|off|cada N|add|list|del|test");
@@ -1067,6 +908,29 @@ export default {
       return session(env, await request.json().catch(() => ({})));
     }
 
+    if (path === "/free/status") {
+      const h = request.headers.get("h") || url.searchParams.get("h") || "";
+      if (!h) return json({ ok: false, reason: "hwid" }, 400);
+      const cd = Number((await env.KEYS_KV.get(`cd:${h}`)) || 0);
+      return json({ ok: true, retry: Math.max(0, cd - Date.now()) });
+    }
+
+    if (path === "/free/issue" && request.method === "POST") {
+      if ((request.headers.get("x-app") || "") !== APP_SECRET) return json({ ok: false, reason: "app" }, 401);
+      const body = await request.json().catch(() => ({}));
+      const hwid = (body.hwid || "").trim();
+      const hours = Number(body.hours);
+      if (!hwid) return json({ ok: false, reason: "hwid" }, 400);
+      if (!HOURS[hours]) return json({ ok: false, reason: "hours" }, 400);
+
+      const cd = Number((await env.KEYS_KV.get(`cd:${hwid}`)) || 0);
+      if (cd > Date.now()) return json({ ok: false, reason: "cooldown", retry: cd - Date.now() }, 429);
+
+      const key = await createKey(env, { dur: hours * 3600000, hours, free: true }, 0);
+      await env.KEYS_KV.put(`cd:${hwid}`, String(Date.now() + HOURS[hours] * 3600000));
+      return json({ ok: true, key, hours });
+    }
+
     if (path === "/catalog") {
       const list = await env.PACKS_KV.list({ limit: 1000 });
       return json({ ok: true, packs: list.keys.map((k) => k.name) });
@@ -1082,25 +946,6 @@ export default {
       return new Response(buf, {
         headers: { "content-type": "application/octet-stream", "cache-control": "private, max-age=86400" }
       });
-    }
-
-    if (path === "/pass/redeem") {
-      const pass = (url.searchParams.get("p") || "").toLowerCase();
-      if (!pass) return json({ ok: false, reason: "pass" }, 400);
-      const raw = await env.KEYS_KV.get(`pass:${pass}`);
-      if (!raw) return adPage("Pase inválido o ya usado.", 0, pass);
-      let info = {};
-      try {
-        info = JSON.parse(raw);
-      } catch {}
-      return adPage(null, ADS[info.hours] || 2, pass);
-    }
-
-    if (path === "/pass/claim") {
-      const pass = (url.searchParams.get("p") || "").toLowerCase();
-      if (!pass) return json({ ok: false, reason: "pass" }, 400);
-      const out = await redeemPass(env, pass);
-      return json(out, out.ok ? 200 : 400);
     }
 
     if (path === "/admin/master-reset") {
