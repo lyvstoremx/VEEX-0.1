@@ -625,7 +625,7 @@ enum VeeexAuth {
     static let adminEndpoint = "https://veeex-gate.lyvstoremxweb.workers.dev/admin"
     private static let secretParts = ["VEEX-A", "PP-K3", "X9"]
     static var appSecret: String { secretParts.joined() }
-    static let appVersion = "6"
+    static let appVersion = "7"
 
     struct Outcome {
         let ok: Bool
