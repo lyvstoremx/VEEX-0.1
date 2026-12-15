@@ -209,7 +209,7 @@ function publicKb() {
   return kb([
     [{ text: "💳 COMPRAR KEY", url: CONTACT }],
     [{ text: "🤝 SER REVENDEDOR", url: CONTACT }],
-    [{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }],
+    [{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }, { text: "💬 GRUPO", url: GRUPO_URL }],
     contactRow()
   ]);
 }
