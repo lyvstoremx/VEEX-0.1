@@ -116,6 +116,7 @@ final class VeeexAds: NSObject, ObservableObject {
     private var loading = false
     private var started = false
     private var usingTest = false
+    private var attempts = 0
     private var onDone: ((Int) -> Void)?
 
     func start(ads: Int, horas: Int, onDone: @escaping (Int) -> Void) {
@@ -125,6 +126,7 @@ final class VeeexAds: NSObject, ObservableObject {
         remaining = max(1, ads)
         self.horas = horas
         self.onDone = onDone
+        attempts = 0
         boot()
         load()
     }
@@ -144,14 +146,17 @@ final class VeeexAds: NSObject, ObservableObject {
                 guard let self else { return }
                 self.loading = false
                 guard let ad else {
-                    if !self.usingTest {
-                        self.usingTest = true
+                    if self.attempts < 5 {
+                        self.attempts += 1
+                        if self.attempts >= 2 { self.usingTest = true }
+                        try? await Task.sleep(nanoseconds: 700_000_000)
                         self.load()
                     } else {
                         self.finish(nil, "No hay anuncios ahora")
                     }
                     return
                 }
+                self.attempts = 0
                 ad.fullScreenContentDelegate = self
                 self.ad = ad
                 self.present(ad)
@@ -194,6 +199,7 @@ extension VeeexAds: FullScreenContentDelegate {
         Task { @MainActor in
             remaining -= 1
             if remaining > 0 {
+                try? await Task.sleep(nanoseconds: 450_000_000)
                 load()
             } else {
                 finish(horas, "Listo")
@@ -300,7 +306,7 @@ enum VeeexGate {
 
     static func open(key: String, tier: VeeexTier) async -> Reply {
         guard let url = URL(string: base + "/session") else {
-            return Reply(ok: false, message: "Servidor inválido")
+            return Reply(ok: false, message: "URL inválida")
         }
 
         var request = URLRequest(url: url)
@@ -325,22 +331,10 @@ enum VeeexGate {
                 store(value)
                 return Reply(ok: true, message: "")
             }
-            return Reply(ok: false, message: reason(body["reason"] as? String))
+            let reason = (body["reason"] as? String) ?? "sin motivo"
+            return Reply(ok: false, message: "\(reason) [\(http.statusCode)]")
         } catch {
             return Reply(ok: false, message: "Sin conexión")
-        }
-    }
-
-    private static func reason(_ value: String?) -> String {
-        switch value {
-        case "unknown": return "Key inválida"
-        case "expired": return "Key vencida"
-        case "device_mismatch": return "Key en otro dispositivo"
-        case "tier_mismatch": return "Esta key es de otro plan"
-        case "app": return "App no autorizada"
-        case "update": return "Actualiza veex"
-        case "session": return "Sesión vencida"
-        default: return "No se pudo validar"
         }
     }
 }
@@ -368,7 +362,7 @@ enum VeeexPackages {
     }
 
     static func sync(tier: VeeexTier) async throws {
-        guard VeeexGate.valid else { throw VeeexNetError.session }
+        guard let token = VeeexGate.token, !token.isEmpty else { throw VeeexNetError.session }
 
         let wanted = tier.aimNames + tier.holoNames
         let existing = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
@@ -381,22 +375,25 @@ enum VeeexPackages {
 
         for name in wanted {
             if has(name) { continue }
-            guard let token = VeeexGate.token else { throw VeeexNetError.session }
 
             var comps = URLComponents(string: "\(VeeexGate.base)/pkg/\(name).3106")!
             comps.queryItems = [
                 URLQueryItem(name: "t", value: token),
                 URLQueryItem(name: "h", value: VeeexHWID.value)
             ]
-            guard let url = comps.url else { throw VeeexNetError.download(name) }
+            guard let url = comps.url else { throw VeeexNetError.download("\(name) url") }
 
             let (data, response) = try await URLSession.shared.data(from: url)
             guard let http = response as? HTTPURLResponse else {
-                throw VeeexNetError.download(name)
+                throw VeeexNetError.download("\(name) sin respuesta")
             }
-            if http.statusCode == 401 { throw VeeexNetError.session }
+            if http.statusCode == 401 || http.statusCode == 403 {
+                let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                let reason = (body?["reason"] as? String) ?? "?"
+                throw VeeexNetError.download("\(name) \(http.statusCode) \(reason)")
+            }
             guard http.statusCode == 200, !data.isEmpty else {
-                throw VeeexNetError.download(name)
+                throw VeeexNetError.download("\(name) \(http.statusCode)")
             }
             try data.write(to: fileURL(name), options: .atomic)
         }
@@ -2226,7 +2223,15 @@ struct VeeexMenuView: View {
                 try await VeeexPackages.sync(tier: .premium)
             } catch VeeexNetError.session {
                 let reply = await VeeexGate.open(key: storedKey, tier: .premium)
-                guard reply.ok else { throw VeeexNetError.session }
+                guard reply.ok else {
+                    loadError = "Sesión: " + reply.message
+                    loading = false
+                    applied = VeeexRunner.activeReceipt() != nil
+                    if !availableTabs.contains(tab) {
+                        tab = availableTabs.first ?? .armas
+                    }
+                    return
+                }
                 try await VeeexPackages.sync(tier: .premium)
             }
         } catch {
