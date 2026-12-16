@@ -56,15 +56,21 @@ jobs:
               pkg.requirement = { "kind" => "upToNextMajorVersion", "minimumVersion" => "11.0.0" }
               project.root_object.package_references << pkg
             end
-            if target.package_product_dependencies.none? { |d| d.product_name == "GoogleMobileAds" }
+            dep = target.package_product_dependencies.find { |d| d.product_name == "GoogleMobileAds" }
+            if dep.nil?
               dep = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
               dep.package = pkg
               dep.product_name = "GoogleMobileAds"
               target.package_product_dependencies << dep
-              target.frameworks_build_phase.add_file_reference(dep)
+            end
+            phase = target.frameworks_build_phase
+            unless phase.files.any? { |f| f.product_ref == dep }
+              bf = project.new(Xcodeproj::Project::Object::PBXBuildFile)
+              bf.product_ref = dep
+              phase.files << bf
             end
             project.save
-            puts "GoogleMobileAds listo"
+            puts "GoogleMobileAds enlazado en frameworks"
           '
 
       - name: Show Xcode and scheme
