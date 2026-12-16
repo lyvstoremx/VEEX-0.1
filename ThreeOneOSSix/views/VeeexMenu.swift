@@ -11,6 +11,10 @@ import Security
 import AVFoundation
 import AudioToolbox
 
+#if canImport(GoogleMobileAds)
+import GoogleMobileAds
+#endif
+
 // MARK: - Red
 
 enum VeeexNetError: LocalizedError {
@@ -30,6 +34,193 @@ enum VeeexNetError: LocalizedError {
 enum VeeexVersion {
     static let marketing = "0.4"
 }
+
+// MARK: - Gratis
+
+enum VeeexFree {
+    struct Reply {
+        let ok: Bool
+        let key: String?
+        let retry: Double
+        let message: String
+    }
+
+    static func issue(horas: Int) async -> Reply {
+        guard let url = URL(string: VeeexGate.base + "/free/issue") else {
+            return Reply(ok: false, key: nil, retry: 0, message: "Servidor inválido")
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue(VeeexAuth.appSecret, forHTTPHeaderField: "x-app")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "hwid": VeeexHWID.value,
+            "hours": horas
+        ])
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                return Reply(ok: false, key: nil, retry: 0, message: "Respuesta inválida")
+            }
+            let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            if http.statusCode == 200, let key = body["key"] as? String {
+                return Reply(ok: true, key: key, retry: 0, message: "")
+            }
+            let retry = ((body["retry"] as? NSNumber)?.doubleValue ?? 0) / 1000
+            switch body["reason"] as? String {
+            case "cooldown":
+                let horasRestantes = max(1, Int(retry / 3600))
+                return Reply(ok: false, key: nil, retry: retry, message: "Espera \(horasRestantes) h")
+            case "hwid": return Reply(ok: false, key: nil, retry: 0, message: "Dispositivo inválido")
+            case "hours": return Reply(ok: false, key: nil, retry: 0, message: "Horas inválidas")
+            case "app": return Reply(ok: false, key: nil, retry: 0, message: "App no autorizada")
+            default: return Reply(ok: false, key: nil, retry: 0, message: "No se pudo sacar la key")
+            }
+        } catch {
+            return Reply(ok: false, key: nil, retry: 0, message: "Sin conexión")
+        }
+    }
+
+    static func status() async -> Double {
+        guard var comps = URLComponents(string: VeeexGate.base + "/free/status") else { return 0 }
+        comps.queryItems = [URLQueryItem(name: "h", value: VeeexHWID.value)]
+        guard let url = comps.url else { return 0 }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let ms = (body["retry"] as? NSNumber)?.doubleValue else { return 0 }
+        return ms / 1000
+    }
+}
+
+// MARK: - Anuncios
+
+#if canImport(GoogleMobileAds)
+
+@MainActor
+final class VeeexAds: NSObject, ObservableObject {
+    static let shared = VeeexAds()
+    static let unit = "ca-app-pub-1267332055963707/7491586864"
+
+    @Published var busy = false
+    @Published var note: String?
+
+    private var ad: RewardedAd?
+    private var remaining = 0
+    private var horas = 0
+    private var loading = false
+    private var started = false
+    private var onDone: ((Int) -> Void)?
+
+    func start(ads: Int, horas: Int, onDone: @escaping (Int) -> Void) {
+        guard !busy else { return }
+        busy = true
+        note = nil
+        remaining = max(1, ads)
+        self.horas = horas
+        self.onDone = onDone
+        boot()
+        load()
+    }
+
+    private func boot() {
+        guard !started else { return }
+        started = true
+        MobileAds.shared.start()
+    }
+
+    private func load() {
+        guard remaining > 0, !loading else { return }
+        loading = true
+        note = "Cargando anuncio \(remaining)…"
+        RewardedAd.load(with: Self.unit, request: Request()) { [weak self] ad, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.loading = false
+                guard let ad else {
+                    self.finish(nil, "No hay anuncios ahora")
+                    return
+                }
+                ad.fullScreenContentDelegate = self
+                self.ad = ad
+                self.present(ad)
+            }
+        }
+    }
+
+    private func present(_ ad: RewardedAd) {
+        guard let root = Self.root else {
+            finish(nil, "Sin ventana")
+            return
+        }
+        note = "Mira el anuncio (\(remaining))"
+        ad.present(from: root) { }
+    }
+
+    private func finish(_ horas: Int?, _ message: String) {
+        busy = false
+        loading = false
+        note = message
+        ad = nil
+        let done = onDone
+        onDone = nil
+        if let horas {
+            done?(horas)
+        }
+    }
+
+    private static var root: UIViewController? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)?
+            .rootViewController
+    }
+}
+
+extension VeeexAds: FullScreenContentDelegate {
+    nonisolated func fullScreenContentDidDismiss(_ ad: FullScreenPresentingAd) {
+        Task { @MainActor in
+            remaining -= 1
+            if remaining > 0 {
+                load()
+            } else {
+                finish(horas, "Listo")
+            }
+        }
+    }
+
+    nonisolated func fullScreenContent(
+        _ ad: FullScreenPresentingAd,
+        didFailToPresentWithError error: Error
+    ) {
+        Task { @MainActor in
+            finish(nil, "No se pudo mostrar el anuncio")
+        }
+    }
+}
+
+#else
+
+@MainActor
+final class VeeexAds: ObservableObject {
+    static let shared = VeeexAds()
+    @Published var busy = false
+    @Published var note: String?
+
+    func start(ads: Int, horas: Int, onDone: @escaping (Int) -> Void) {
+        note = "Falta el SDK de anuncios"
+        onDone(horas)
+    }
+}
+
+#endif
+
+// MARK: - Gate
 
 enum VeeexGate {
     static let base = "https://veeex-gate.lyvstoremxweb.workers.dev"
@@ -1091,6 +1282,7 @@ struct VeeexOutdatedView: View {
 struct VeeexRootView: View {
     @AppStorage("veeex.key") private var storedKey = ""
     @AppStorage("veeex.expiry") private var expiryStamp = 0.0
+    @StateObject private var ads = VeeexAds.shared
     @State private var showKeyScreen = true
     @State private var showSplash = true
     @State private var maintenance: String?
@@ -1126,9 +1318,11 @@ struct VeeexRootView: View {
                 VeeexKeyView(
                     storedKey: storedKey,
                     expiry: expiryStamp,
+                    ads: ads,
                     onSave: save,
                     onDelete: delete,
-                    onEnter: enter
+                    onEnter: enter,
+                    onFree: freeKey
                 )
             } else if game == nil {
                 VeeexGamePickerView(
@@ -1207,6 +1401,27 @@ struct VeeexRootView: View {
         }
     }
 
+    private func freeKey(_ anuncios: Int, _ horas: Int) {
+        VeeexAds.shared.start(ads: anuncios, horas: horas) { horas in
+            Task { await claimFree(horas) }
+        }
+    }
+
+    private func claimFree(_ horas: Int) async {
+        let reply = await VeeexFree.issue(horas: horas)
+        guard reply.ok, let key = reply.key else {
+            await MainActor.run { ads.note = reply.message }
+            return
+        }
+        _ = await VeeexGate.open(key: key, tier: .premium)
+        await MainActor.run {
+            storedKey = key
+            expiryStamp = Date().timeIntervalSince1970 + Double(horas) * 3600
+            ads.note = nil
+            showKeyScreen = false
+        }
+    }
+
     private func save(_ key: String, _ expiry: Double) {
         storedKey = key
         expiryStamp = expiry
@@ -1236,10 +1451,11 @@ struct VeeexRootView: View {
 struct VeeexKeyView: View {
     var storedKey: String
     var expiry: Double
+    @ObservedObject var ads: VeeexAds
     var onSave: (String, Double) -> Void
     var onDelete: () -> Void
     var onEnter: () -> Void
-    var onFree: (Int) -> Void = { _ in }
+    var onFree: (Int, Int) -> Void
 
     @State private var key = ""
     @State private var error: String?
@@ -1312,6 +1528,18 @@ struct VeeexKeyView: View {
             gratisRow(anuncios: 2, horas: 3)
             gratisRow(anuncios: 5, horas: 6)
             gratisRow(anuncios: 10, horas: 12)
+
+            if let note = ads.note {
+                HStack(spacing: 6) {
+                    if ads.busy {
+                        ProgressView()
+                            .controlSize(.mini)
+                    }
+                    Text(note)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(suave)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 6)
@@ -1319,7 +1547,7 @@ struct VeeexKeyView: View {
 
     private func gratisRow(anuncios: Int, horas: Int) -> some View {
         Button {
-            onFree(horas)
+            onFree(anuncios, horas)
         } label: {
             HStack {
                 Text("\(anuncios) anuncios")
@@ -1340,7 +1568,7 @@ struct VeeexKeyView: View {
             )
         }
         .buttonStyle(.plain)
-        .disabled(busy)
+        .disabled(busy || ads.busy)
     }
 
     private var savedPanel: some View {
