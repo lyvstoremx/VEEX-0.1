@@ -31,6 +31,29 @@ jobs:
           done
           rm -f "$DIR/tmp.jpg"
 
+      - name: Add GoogleMobileAds
+        run: |
+          set -e
+          sudo gem install xcodeproj --no-document
+          ruby <<'RB'
+          require 'xcodeproj'
+          project = Xcodeproj::Project.open('ThreeOneOSSix.xcodeproj')
+          target = project.targets.find { |t| t.name == '3106' } || project.targets.first
+          pkg = project.new(Xcodeproj::Project::Object::XCRemoteSwiftPackageReference)
+          pkg.repositoryURL = 'https://github.com/googleads/swift-package-manager-google-mobile-ads'
+          pkg.requirement = { 'kind' => 'upToNextMajorVersion', 'minimumVersion' => '11.0.0' }
+          project.root_object.package_references << pkg
+          dep = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+          dep.package = pkg
+          dep.product_name = 'GoogleMobileAds'
+          target.package_product_dependencies << dep
+          file = project.new(Xcodeproj::Project::Object::PBXBuildFile)
+          file.product_ref = dep
+          target.frameworks_build_phase.files << file
+          project.save
+          puts "GoogleMobileAds agregado al target #{target.name}"
+          RB
+
       - name: Show Xcode and scheme
         run: |
           xcodebuild -version
@@ -63,8 +86,8 @@ jobs:
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/3106.app"
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName VEEX 0.3" "$APP/Info.plist" \
-            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string VEEX 0.3" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName VEEX" "$APP/Info.plist" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string VEEX" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleName VEEX" "$APP/Info.plist" \
             || /usr/libexec/PlistBuddy -c "Add :CFBundleName string VEEX" "$APP/Info.plist"
           mkdir Payload
