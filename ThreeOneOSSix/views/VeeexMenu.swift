@@ -1155,85 +1155,34 @@ struct VeeexCountdown: View {
 // MARK: - Splash
 
 struct VeeexSplashView: View {
-    @State private var pulse = false
-
-    private var splash: UIImage? { VeeexAssets.image("veeex_splash") }
+    @State private var avance: CGFloat = 0.05
 
     var body: some View {
         ZStack {
-            VeeexTheme.background.ignoresSafeArea()
+            Color.white.ignoresSafeArea()
 
-            if let splash {
-                GeometryReader { geo in
-                    Image(uiImage: splash)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .blur(radius: 30)
-                        .opacity(0.6)
-                        .clipped()
+            VStack(spacing: 0) {
+                Spacer()
 
-                    Image(uiImage: splash)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: geo.size.width, height: geo.size.height)
+                Image("veeex_logo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 240)
+                    .padding(.horizontal, 48)
+
+                Spacer()
+
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color(white: 0.88)).frame(height: 3)
+                    Capsule().fill(Color.black).frame(width: 200 * avance, height: 3)
                 }
-                .ignoresSafeArea()
+                .frame(width: 200)
+                .padding(.bottom, 56)
             }
-
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.60),
-                    Color.black.opacity(0.24),
-                    Color.black.opacity(0.85)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-
-            VStack(spacing: 16) {
-                Spacer()
-
-                VeeexLogo()
-                    .scaleEffect(pulse ? 1.05 : 0.96)
-                    .shadow(color: VeeexTheme.accent.opacity(pulse ? 0.85 : 0.25), radius: 30)
-                    .animation(
-                        .easeInOut(duration: 1.15).repeatForever(autoreverses: true),
-                        value: pulse
-                    )
-
-                Text("BIENVENIDO A VEEX")
-                    .font(.system(size: 10, weight: .heavy))
-                    .tracking(3.2)
-                    .foregroundStyle(VeeexTheme.silver)
-                    .multilineTextAlignment(.center)
-
-                Text("BY LEVI")
-                    .font(.system(size: 9, weight: .bold))
-                    .tracking(4.5)
-                    .foregroundStyle(VeeexTheme.edge)
-
-                Text("CARGANDO…")
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(3.5)
-                    .foregroundStyle(VeeexTheme.accent)
-
-                ProgressView()
-                    .tint(VeeexTheme.accent)
-                    .scaleEffect(0.8)
-
-                Spacer()
-
-                VeeexSupportBadge(
-                    supported: VeeexSupport.isSupported,
-                    detail: "\(VeeexSupport.currentText) · \(VeeexSupport.rangeText)"
-                )
-                .padding(.bottom, 26)
-            }
-            .padding(.horizontal, 24)
         }
-        .onAppear { pulse = true }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 2.2)) { avance = 1 }
+        }
     }
 }
 
@@ -1626,12 +1575,16 @@ struct VeeexKeyView: View {
     var onDelete: () -> Void
     var onEnter: () -> Void
     var onBack: () -> Void
+    var onFree: (Int) -> Void = { _ in }
 
     @State private var key = ""
     @State private var error: String?
     @State private var busy = false
 
-    private var palette: VeeexPalette { tier.palette }
+    private let tinta = Color.black
+    private let suave = Color(white: 0.45)
+    private let linea = Color(white: 0.86)
+    private let caja = Color(white: 0.96)
 
     private var hasStored: Bool { !storedKey.isEmpty }
 
@@ -1657,21 +1610,22 @@ struct VeeexKeyView: View {
                                 .font(.system(size: 10, weight: .bold))
                                 .tracking(1.2)
                         }
-                        .foregroundStyle(palette.accent.opacity(0.9))
+                        .foregroundStyle(tinta.opacity(0.7))
                     }
                     .buttonStyle(.plain)
                     Spacer()
                 }
 
-                Spacer(minLength: 6)
+                Image("veeex_logo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 78)
+                    .padding(.top, 4)
 
-                VeeexLogo(compact: true, chrome: palette.chrome, glow: palette.accent)
-
-                Text("PLAN \(tier.title)")
-                    .font(.system(size: 14, weight: .black))
-                    .tracking(2.4)
-                    .foregroundStyle(palette.chrome)
-                    .shadow(color: palette.accent.opacity(0.7), radius: 10)
+                Text("Key")
+                    .font(.system(size: 26, weight: .black))
+                    .tracking(3)
+                    .foregroundStyle(tinta)
 
                 if tier.requiresKey {
                     if hasStored && storedMatchesTier {
@@ -1683,83 +1637,113 @@ struct VeeexKeyView: View {
                     freePanel
                 }
 
-                VeeexContacts(tint: palette.accent, edge: palette.edge)
+                if tier.requiresKey {
+                    gratisBlock
+                }
+
+                VeeexContacts(tint: tinta, edge: suave)
                 Spacer(minLength: 20)
             }
             .padding(22)
         }
-        .background(VeeexBackdrop(tier: tier, dim: 0.68))
+        .background(Color.white.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
         .onAppear { key = storedKey }
     }
 
+    private var gratisBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("KEY GRATIS")
+                .font(.system(size: 11, weight: .heavy))
+                .tracking(2.6)
+                .foregroundStyle(tinta)
+
+            Text("Mira anuncios y entras por unas horas")
+                .font(.system(size: 10))
+                .foregroundStyle(suave)
+
+            gratisRow(anuncios: 2, horas: 3)
+            gratisRow(anuncios: 5, horas: 6)
+            gratisRow(anuncios: 10, horas: 12)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 6)
+    }
+
+    private func gratisRow(anuncios: Int, horas: Int) -> some View {
+        Button {
+            onFree(horas)
+        } label: {
+            HStack {
+                Text("\(anuncios) anuncios")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(suave)
+                Spacer()
+                Text("\(horas) horas")
+                    .font(.system(size: 14, weight: .heavy))
+                    .foregroundStyle(tinta)
+            }
+            .padding(.vertical, 14)
+            .padding(.horizontal, 16)
+            .background(caja)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+    }
+
     private var freePanel: some View {
         VStack(spacing: 12) {
-            Image(systemName: "lock.open.fill")
-                .font(.system(size: 30))
-                .foregroundStyle(palette.accent)
-                .shadow(color: palette.accent.opacity(0.7), radius: 12)
             Text("Este plan no necesita key.")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(VeeexTheme.silver)
+                .foregroundStyle(tinta)
             Text("3 funciones desbloqueadas.")
                 .font(.system(size: 10))
-                .foregroundStyle(VeeexTheme.textSecondary)
-                .multilineTextAlignment(.center)
+                .foregroundStyle(suave)
 
             if let error {
                 Text(error)
                     .font(.footnote)
-                    .foregroundStyle(VeeexTheme.bad)
+                    .foregroundStyle(.red)
             }
 
             Button(action: openFree) {
                 HStack(spacing: 8) {
-                    if busy { ProgressView().tint(.black) }
+                    if busy { ProgressView().tint(.white) }
                     Text("ENTRAR")
-                        .font(.system(size: 14, weight: .black))
+                        .font(.system(size: 13, weight: .black))
                         .tracking(2)
+                        .foregroundStyle(.white)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(palette.chrome)
-                .foregroundStyle(.black)
+                .padding(.vertical, 15)
+                .background(tinta)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
-                .shadow(color: palette.accent.opacity(0.6), radius: 16)
             }
             .buttonStyle(.plain)
             .disabled(busy)
         }
         .padding(16)
-        .background(VeeexTheme.surface)
+        .background(caja)
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(palette.accent.opacity(0.45), lineWidth: 1)
-        )
     }
 
     private var savedPanel: some View {
         VStack(spacing: 12) {
             HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(VeeexTheme.surfaceHigh)
-                        .frame(width: 34, height: 34)
-                    Image(systemName: VeeexKey.isMaster(storedKey) ? "crown.fill" : "person.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(palette.accent)
-                }
+                Image(systemName: VeeexKey.isMaster(storedKey) ? "crown.fill" : "person.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(tinta)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(VeeexKey.isMaster(storedKey) ? "MASTER" : storedKey)
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(VeeexTheme.silver)
+                        .foregroundStyle(tinta)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     Text("PERFIL")
                         .font(.system(size: 8, weight: .heavy))
                         .tracking(1.4)
-                        .foregroundStyle(palette.edge)
+                        .foregroundStyle(suave)
                 }
                 Spacer()
             }
@@ -1767,9 +1751,9 @@ struct VeeexKeyView: View {
             HStack(spacing: 6) {
                 Text(VeeexKey.isMaster(storedKey) ? "Permanente" : (storedActive ? "Vence en" : "Vencida"))
                     .font(.system(size: 10))
-                    .foregroundStyle(VeeexTheme.textSecondary)
+                    .foregroundStyle(suave)
                 if !VeeexKey.isMaster(storedKey) {
-                    VeeexCountdown(expiry: expiry, tint: palette.accent)
+                    VeeexCountdown(expiry: expiry, tint: tinta)
                 }
                 Spacer()
             }
@@ -1777,7 +1761,7 @@ struct VeeexKeyView: View {
             if let error {
                 Text(error)
                     .font(.footnote)
-                    .foregroundStyle(VeeexTheme.bad)
+                    .foregroundStyle(.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
@@ -1785,17 +1769,16 @@ struct VeeexKeyView: View {
                 if storedActive {
                     Button(action: openStored) {
                         HStack(spacing: 8) {
-                            if busy { ProgressView().tint(.black) }
+                            if busy { ProgressView().tint(.white) }
                             Text("ENTRAR")
-                                .font(.system(size: 14, weight: .black))
+                                .font(.system(size: 13, weight: .black))
                                 .tracking(2)
+                                .foregroundStyle(.white)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(palette.chrome)
-                        .foregroundStyle(.black)
+                        .padding(.vertical, 15)
+                        .background(tinta)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .shadow(color: palette.accent.opacity(0.6), radius: 16)
                     }
                     .buttonStyle(.plain)
                     .disabled(busy)
@@ -1806,95 +1789,65 @@ struct VeeexKeyView: View {
                         .font(.system(size: 11, weight: .bold))
                         .tracking(1)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(VeeexTheme.surfaceHigh)
-                        .foregroundStyle(VeeexTheme.bad)
+                        .padding(.vertical, 15)
+                        .background(caja)
+                        .foregroundStyle(.red)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(VeeexTheme.bad.opacity(0.55), lineWidth: 1)
-                        )
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(14)
-        .background(VeeexTheme.surface)
+        .background(caja)
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(palette.accent.opacity(0.45), lineWidth: 1)
-        )
-        .shadow(color: palette.accent.opacity(0.2), radius: 14)
     }
 
     private var editor: some View {
-        VStack(spacing: 10) {
-            TextField(tier.keyPlaceholder, text: $key)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .font(.system(.body, design: .monospaced))
-                .foregroundStyle(VeeexTheme.silver)
-                .padding(14)
-                .background(VeeexTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(palette.accent.opacity(0.65), lineWidth: 1)
-                )
-                .shadow(color: palette.accent.opacity(0.25), radius: 10)
-                .onChange(of: key) { newValue in
-                    let normalized = VeeexKey.normalize(newValue)
-                    if normalized != newValue { key = normalized }
-                    error = nil
-                }
+        VStack(spacing: 14) {
+            VStack(spacing: 6) {
+                TextField("", text: $key)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(tinta)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 8)
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(linea).frame(height: 1.5)
+                    }
+                    .onChange(of: key) { newValue in
+                        let normalized = VeeexKey.normalize(newValue)
+                        if normalized != newValue { key = normalized }
+                        error = nil
+                    }
+
+                Text(tier.keyPlaceholder)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(suave)
+            }
 
             if let error {
                 Text(error)
                     .font(.footnote)
-                    .foregroundStyle(VeeexTheme.bad)
+                    .foregroundStyle(.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            HStack(spacing: 10) {
-                Button(action: save) {
-                    HStack(spacing: 8) {
-                        if busy { ProgressView().tint(.black) }
-                        Text("GUARDAR KEY")
-                            .font(.system(size: 13, weight: .black))
-                            .tracking(1.4)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(palette.chrome)
-                    .foregroundStyle(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: palette.accent.opacity(0.6), radius: 18)
+            Button(action: save) {
+                HStack(spacing: 8) {
+                    if busy { ProgressView().tint(.white) }
+                    Text("GUARDAR KEY")
+                        .font(.system(size: 13, weight: .black))
+                        .tracking(1.6)
+                        .foregroundStyle(.white)
                 }
-                .buttonStyle(.plain)
-                .disabled(busy)
-
-                Button(action: onDelete) {
-                    Text("ELIMINAR")
-                        .font(.system(size: 12, weight: .bold))
-                        .tracking(1.2)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 15)
-                        .background(VeeexTheme.surfaceHigh)
-                        .foregroundStyle(VeeexTheme.bad)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(VeeexTheme.bad.opacity(0.55), lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background(tinta)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
             }
-
-            Text("Key \(tier.title): \(tier.keyPlaceholder)")
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundStyle(VeeexTheme.textSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
+            .disabled(busy)
         }
     }
 
