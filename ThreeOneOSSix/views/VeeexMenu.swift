@@ -869,7 +869,7 @@ struct VeeexMark: View {
     var radius: CGFloat = 5
 
     var body: some View {
-        Image("veeex_icon")
+        Image("veeex_marca")
             .resizable()
             .scaledToFill()
             .frame(width: side, height: side)
@@ -911,7 +911,7 @@ struct VeeexSplashView: View {
             VStack(spacing: 0) {
                 Spacer()
 
-                Image("veeex_icon")
+                Image("veeex_marca")
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: .infinity)
@@ -1259,7 +1259,7 @@ struct VeeexKeyView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                Image("veeex_icon")
+                Image("veeex_marca")
                     .resizable()
                     .scaledToFit()
                     .frame(width: 132)
