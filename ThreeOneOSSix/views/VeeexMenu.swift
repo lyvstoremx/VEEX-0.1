@@ -130,7 +130,7 @@ final class VeeexAds: NSObject, ObservableObject {
     private func boot() {
         guard !started else { return }
         started = true
-        MobileAds.shared.start()
+        MobileAds.shared.start(completionHandler: nil)
     }
 
     private func load() {
