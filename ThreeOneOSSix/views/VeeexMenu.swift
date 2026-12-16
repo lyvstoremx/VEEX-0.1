@@ -1,6 +1,6 @@
 //
 //  VeeexMenu.swift
-//  VEEX 0.3
+//  veex 0.4
 //
 
 import SwiftUI
@@ -25,6 +25,10 @@ enum VeeexNetError: LocalizedError {
             return "No se pudo bajar el parche \(name)."
         }
     }
+}
+
+enum VeeexVersion {
+    static let marketing = "0.4"
 }
 
 enum VeeexGate {
@@ -132,7 +136,7 @@ enum VeeexGate {
         case "device_mismatch": return "Key en otro dispositivo"
         case "tier_mismatch": return "Esta key es de otro plan"
         case "unauthorized": return "App no autorizada"
-        case "outdated": return "Actualiza VEEX"
+        case "outdated": return "Actualiza veex"
         case "session": return "Sesión vencida"
         default: return "No se pudo validar"
         }
@@ -222,27 +226,18 @@ struct VeeexBackdrop: View {
     var dim: Double = 0.70
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                VeeexTheme.background
+        ZStack {
+            VeeexTheme.background
 
-                Image("veeex_bg")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
-
-                LinearGradient(
-                    colors: [
-                        Color.black.opacity(dim),
-                        Color.black.opacity(dim * 0.55),
-                        Color.black.opacity(min(dim + 0.14, 0.92))
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
+            LinearGradient(
+                colors: [
+                    Color.black.opacity(dim * 0.35),
+                    Color(red: 0.10, green: 0.03, blue: 0.04).opacity(dim),
+                    Color.black.opacity(min(dim + 0.18, 0.94))
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -392,7 +387,7 @@ enum VeeexHWID {
 
 enum VeeexState {
     static let base = "https://veeex-gate.lyvstoremxweb.workers.dev/state"
-    static let defaultMessage = "Estamos actualizando VEEX. Vuelve en un rato."
+    static let defaultMessage = "Estamos actualizando veex. Vuelve en un rato."
 
     struct Info {
         let maintenance: Bool
@@ -430,7 +425,8 @@ enum VeeexAuth {
     static let endpoint = URL(string: "https://veeex-gate.lyvstoremxweb.workers.dev/validate")!
     private static let secretParts = ["VEEX-A", "PP-K3", "X9"]
     static var appSecret: String { secretParts.joined() }
-    static let appVersion = "7"
+    static let appVersion = "4"
+    static var marketingVersion: String { VeeexVersion.marketing }
 
     struct Outcome {
         let ok: Bool
@@ -477,7 +473,7 @@ enum VeeexAuth {
         case "expired": return "Key vencida"
         case "device_mismatch": return "Key en otro dispositivo"
         case "unauthorized": return "App no autorizada"
-        case "outdated": return "Actualiza VEEX"
+        case "outdated": return "Actualiza veex"
         default: return "No se pudo validar"
         }
     }
@@ -507,8 +503,7 @@ enum VeeexKey {
     private static let masterParts = ["LEVI-9F4", "K-2XQ7-", "R3MZ"]
     static var master: String { masterParts.joined() }
 
-    private static let paidPattern = #"^VEEX-[A-Z0-9]{4}(-[A-Z0-9]{4}){4}$"#
-    private static let legacyPattern = #"^VEEX-[A-Z0-9]{4}-[A-Z0-9]{4}$"#
+    private static let paidPattern = #"^VEEX(-[A-Z0-9]{4}){2,6}$"#
 
     static func normalize(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -518,7 +513,6 @@ enum VeeexKey {
         let value = normalize(raw)
         if value == master { return true }
         return value.range(of: paidPattern, options: .regularExpression) != nil
-            || value.range(of: legacyPattern, options: .regularExpression) != nil
     }
 
     static func isMaster(_ raw: String) -> Bool {
@@ -700,7 +694,7 @@ enum VeeexComposer {
 
         let project = PatchProject(
             id: projectID,
-            name: "VEEX",
+            name: "veex",
             author: "lyvstoremx",
             directories: directories,
             rules: rules
@@ -867,6 +861,39 @@ struct VeeexCountdown: View {
     }
 }
 
+// MARK: - Marca
+
+struct VeeexMark: View {
+    var side: CGFloat = 16
+    var radius: CGFloat = 5
+
+    var body: some View {
+        Image("veeex_icon")
+            .resizable()
+            .scaledToFill()
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+}
+
+struct VeeexVersionTag: View {
+    var tint: Color = VeeexTheme.textSecondary
+    var mark: Bool = true
+    var side: CGFloat = 15
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if mark {
+                VeeexMark(side: side, radius: 4)
+            }
+            Text("versión \(VeeexVersion.marketing)")
+                .font(.system(size: 9, weight: .semibold))
+                .tracking(0.4)
+                .foregroundStyle(tint)
+        }
+    }
+}
+
 // MARK: - Splash
 
 struct VeeexSplashView: View {
@@ -874,20 +901,25 @@ struct VeeexSplashView: View {
 
     var body: some View {
         ZStack {
-            Image("veeex_bg")
-                .resizable()
-                .scaledToFill()
-                .ignoresSafeArea()
+            Color.white.ignoresSafeArea()
 
-            VStack {
+            VStack(spacing: 0) {
+                Spacer()
+
+                Image("veeex_icon")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 24)
+
                 Spacer()
 
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.black.opacity(0.20)).frame(height: 3)
-                    Capsule().fill(Color.black).frame(width: 200 * avance, height: 3)
+                    Capsule().fill(Color.black.opacity(0.12)).frame(height: 3)
+                    Capsule().fill(Color.black).frame(width: 190 * avance, height: 3)
                 }
-                .frame(width: 200)
-                .padding(.bottom, 54)
+                .frame(width: 190)
+                .padding(.bottom, 60)
             }
         }
         .onAppear {
@@ -929,6 +961,7 @@ struct VeeexUnsupportedView: View {
                 )
 
                 VeeexContacts()
+                VeeexVersionTag()
                 Spacer(minLength: 20)
             }
             .padding(22)
@@ -982,6 +1015,7 @@ struct VeeexMaintenanceView: View {
                 }
                 .buttonStyle(.plain)
 
+                VeeexVersionTag()
                 Spacer(minLength: 20)
             }
             .padding(22)
@@ -1034,6 +1068,7 @@ struct VeeexOutdatedView: View {
                 }
                 .buttonStyle(.plain)
 
+                VeeexVersionTag()
                 Spacer(minLength: 20)
             }
             .padding(22)
@@ -1160,7 +1195,7 @@ struct VeeexRootView: View {
             return
         }
 
-        guard outcome.message != "Sin conexión", outcome.message != "Actualiza VEEX" else { return }
+        guard outcome.message != "Sin conexión", outcome.message != "Actualiza veex" else { return }
         await MainActor.run {
             delete()
             showKeyScreen = true
@@ -1208,7 +1243,7 @@ struct VeeexKeyView: View {
     private let tinta = Color.black
     private let suave = Color(white: 0.45)
     private let linea = Color(white: 0.86)
-    private let caja = Color.white.opacity(0.86)
+    private let caja = Color(white: 0.96)
 
     private var hasStored: Bool { !storedKey.isEmpty }
 
@@ -1222,8 +1257,8 @@ struct VeeexKeyView: View {
                 Image("veeex_icon")
                     .resizable()
                     .scaledToFit()
-                    .frame(height: 74)
-                    .padding(.top, 44)
+                    .frame(width: 132)
+                    .padding(.top, 34)
 
                 Text("Key")
                     .font(.system(size: 26, weight: .black))
@@ -1244,18 +1279,15 @@ struct VeeexKeyView: View {
                 gratisBlock
 
                 VeeexContacts(tint: tinta, edge: suave)
-                Spacer(minLength: 30)
+                Spacer(minLength: 34)
             }
             .padding(.horizontal, 22)
         }
-        .background {
-            ZStack {
-                Image("veeex_bg")
-                    .resizable()
-                    .scaledToFill()
-                Color.white.opacity(0.74)
-            }
-            .ignoresSafeArea()
+        .background(Color.white.ignoresSafeArea())
+        .overlay(alignment: .bottomTrailing) {
+            VeeexVersionTag(tint: suave)
+                .padding(.trailing, 18)
+                .padding(.bottom, 12)
         }
         .scrollDismissesKeyboard(.interactively)
         .onAppear { key = storedKey }
@@ -1297,6 +1329,10 @@ struct VeeexKeyView: View {
             .padding(.horizontal, 16)
             .background(caja)
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(Color.black.opacity(0.07), lineWidth: 1)
+            )
         }
         .buttonStyle(.plain)
         .disabled(busy)
@@ -1374,6 +1410,10 @@ struct VeeexKeyView: View {
         .padding(14)
         .background(caja)
         .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.black.opacity(0.07), lineWidth: 1)
+        )
     }
 
     private var editor: some View {
@@ -1515,6 +1555,9 @@ struct VeeexGamePickerView: View {
 
                 VeeexContacts()
                     .padding(.top, 6)
+
+                VeeexVersionTag()
+                    .frame(maxWidth: .infinity, alignment: .center)
 
                 Spacer(minLength: 20)
             }
@@ -1697,6 +1740,10 @@ struct VeeexMenuView: View {
                         .scaledToFit()
                         .frame(maxWidth: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18)
+                                .stroke(VeeexTheme.edge.opacity(0.45), lineWidth: 1)
+                        )
 
                     header
                     profileCard
@@ -1762,6 +1809,9 @@ struct VeeexMenuView: View {
                     Text("Cierra el juego antes de tocar un parche.")
                         .font(.system(size: 10))
                         .foregroundStyle(VeeexTheme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+
+                    VeeexVersionTag(tint: VeeexTheme.textSecondary.opacity(0.75))
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
                 .padding(20)
@@ -2304,6 +2354,12 @@ struct VeeexSettingsView: View {
                         Text(paused ? "PAUSADA" : "ABIERTA")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(paused ? VeeexTheme.bad : VeeexTheme.soportado)
+                    }
+
+                    row(icon: "tag.fill", title: "VERSIÓN") {
+                        Text("veex \(VeeexVersion.marketing)")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(VeeexTheme.silver)
                     }
 
                     Button {
