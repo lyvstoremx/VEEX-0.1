@@ -914,16 +914,20 @@ struct VeeexSplashView: View {
                 Image("veeex_marca")
                     .resizable()
                     .scaledToFit()
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 24)
+                    .frame(width: 180, height: 180)
+                    .clipShape(RoundedRectangle(cornerRadius: 40, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 40, style: .continuous)
+                            .stroke(Color.black.opacity(0.08), lineWidth: 1)
+                    )
 
                 Spacer()
 
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.black.opacity(0.12)).frame(height: 3)
-                    Capsule().fill(Color.black).frame(width: 190 * avance, height: 3)
+                    Capsule().fill(Color.black).frame(width: 180 * avance, height: 3)
                 }
-                .frame(width: 190)
+                .frame(width: 180)
                 .padding(.bottom, 60)
             }
         }
@@ -1101,8 +1105,7 @@ struct VeeexRootView: View {
     }
 
     private var unlocked: Bool {
-        guard VeeexGate.valid else { return false }
-        return VeeexKey.isActive(storedKey, expiry: expiryStamp)
+        !storedKey.isEmpty && VeeexKey.isActive(storedKey, expiry: expiryStamp)
     }
 
     var body: some View {
@@ -1181,10 +1184,7 @@ struct VeeexRootView: View {
     }
 
     private func revalidate() async {
-        guard !storedKey.isEmpty else {
-            showKeyScreen = true
-            return
-        }
+        guard !storedKey.isEmpty else { return }
 
         if VeeexKey.isMaster(storedKey) {
             _ = await VeeexGate.open(key: storedKey, tier: .premium)
@@ -1262,8 +1262,8 @@ struct VeeexKeyView: View {
                 Image("veeex_marca")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 132)
-                    .padding(.top, 30)
+                    .frame(width: 120)
+                    .padding(.top, 26)
 
                 Text("Key")
                     .font(.system(size: 26, weight: .black))
