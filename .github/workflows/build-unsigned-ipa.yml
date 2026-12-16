@@ -28,17 +28,29 @@ jobs:
           echo "plist=$V build=$B"
           grep -n "MARKETING_VERSION\|CURRENT_PROJECT_VERSION\|INFOPLIST_KEY_CFBundleDisplayName" "$P"
 
-      - name: Normalize app icon
+      - name: Normalize icon assets
         run: |
           set -e
-          DIR="ThreeOneOSSix/Assets.xcassets/AppIcon.appiconset"
-          for ICON in "$DIR"/*.png "$DIR"/*.PNG; do
+          ROOT="ThreeOneOSSix/Assets.xcassets"
+          find "$ROOT" -name '*.PNG' -print0 | while IFS= read -r -d '' F; do
+            NEW="${F%.PNG}.png"
+            OLD_NAME="$(basename "$F")"
+            NEW_NAME="$(basename "$NEW")"
+            mv "$F" "$NEW"
+            find "$ROOT" -name 'Contents.json' -exec sed -i '' "s/${OLD_NAME}/${NEW_NAME}/g" {} +
+            echo "renombrado: $OLD_NAME -> $NEW_NAME"
+          done
+          DIR="$ROOT/AppIcon.appiconset"
+          for ICON in "$DIR"/*.png; do
             [ -e "$ICON" ] || continue
             sips -s format jpeg -z 1024 1024 "$ICON" --out "$DIR/tmp.jpg" >/dev/null
             sips -s format png "$DIR/tmp.jpg" --out "$ICON" >/dev/null
-            echo "normalizado: $ICON"
+            echo "normalizado (1024, sin alfa): $ICON"
+            sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON"
           done
           rm -f "$DIR/tmp.jpg"
+          echo "--- Contents.json del icono ---"
+          cat "$DIR/Contents.json"
 
       - name: Add GoogleMobileAds
         run: |
@@ -94,15 +106,24 @@ jobs:
       - name: Mostrar errores del build
         if: failure()
         run: |
-          echo "===== LINEAS DE ERROR ====="
+          echo "===== TODAS LAS LINEAS DE ERROR ====="
           if [ -f build.log ]; then
-            grep -nE "error:|fatal error:|failed with a nonzero exit code|actool|The app icon set|alpha channel" build.log \
-              | head -60 | while IFS= read -r line; do echo "::error::$line"; done
-            echo "===== ULTIMAS 80 LINEAS DEL LOG ====="
-            tail -80 build.log
+            grep -n -i -E "error:|cannot find|has no member|ambiguous|unable to resolve|no such module|invalid extension|fatal error" build.log | head -120 || true
+            echo "===== CONTEXTO DE ERRORES ====="
+            grep -n -i -B2 -A8 "error:" build.log | head -200 || true
+            echo "===== ULTIMAS 150 LINEAS ====="
+            tail -150 build.log
           else
             echo "build.log no existe (el build no llego a ejecutarse)"
           fi
+
+      - name: Subir log del build
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: warn
 
       - name: Package unsigned IPA
         run: |
