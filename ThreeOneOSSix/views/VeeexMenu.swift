@@ -106,11 +106,12 @@ enum VeeexGate {
         request.httpMethod = "POST"
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.setValue(VeeexAuth.appVersion, forHTTPHeaderField: "x-app-version")
+        request.setValue(VeeexAuth.appSecret, forHTTPHeaderField: "x-app")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
             "key": VeeexKey.normalize(key),
             "hwid": VeeexHWID.value,
-            "tier": tier.rawValue
+            "tier": tier.rawValue,
+            "version": Int(VeeexAuth.appVersion) ?? 0
         ])
 
         do {
@@ -135,8 +136,8 @@ enum VeeexGate {
         case "expired": return "Key vencida"
         case "device_mismatch": return "Key en otro dispositivo"
         case "tier_mismatch": return "Esta key es de otro plan"
-        case "unauthorized": return "App no autorizada"
-        case "outdated": return "Actualiza veex"
+        case "app": return "App no autorizada"
+        case "update": return "Actualiza veex"
         case "session": return "Sesión vencida"
         default: return "No se pudo validar"
         }
@@ -402,7 +403,6 @@ enum VeeexState {
         var request = URLRequest(url: url)
         request.timeoutInterval = 8
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue(VeeexAuth.appVersion, forHTTPHeaderField: "x-app-version")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -445,8 +445,7 @@ enum VeeexAuth {
         request.httpMethod = "POST"
         request.timeoutInterval = 12
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.setValue(appSecret, forHTTPHeaderField: "x-app-secret")
-        request.setValue(appVersion, forHTTPHeaderField: "x-app-version")
+        request.setValue(appSecret, forHTTPHeaderField: "x-app")
         request.httpBody = try? JSONSerialization.data(
             withJSONObject: ["key": normalized, "hwid": VeeexHWID.value]
         )
@@ -472,8 +471,8 @@ enum VeeexAuth {
         case "unknown": return "Key inválida"
         case "expired": return "Key vencida"
         case "device_mismatch": return "Key en otro dispositivo"
-        case "unauthorized": return "App no autorizada"
-        case "outdated": return "Actualiza veex"
+        case "app": return "App no autorizada"
+        case "update": return "Actualiza veex"
         default: return "No se pudo validar"
         }
     }
@@ -504,6 +503,7 @@ enum VeeexKey {
     static var master: String { masterParts.joined() }
 
     private static let paidPattern = #"^VEEX(-[A-Z0-9]{4}){2,6}$"#
+    private static let freePattern = #"^VEEX-FREE-[0-9]{1,2}HRS-[A-Z0-9]{4}-[A-Z0-9]{4}$"#
 
     static func normalize(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -512,6 +512,7 @@ enum VeeexKey {
     static func isValidFormat(_ raw: String) -> Bool {
         let value = normalize(raw)
         if value == master { return true }
+        if value.range(of: freePattern, options: .regularExpression) != nil { return true }
         return value.range(of: paidPattern, options: .regularExpression) != nil
     }
 
@@ -873,6 +874,10 @@ struct VeeexMark: View {
             .scaledToFill()
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .stroke(Color.black.opacity(0.10), lineWidth: 1)
+            )
     }
 }
 
@@ -1258,7 +1263,7 @@ struct VeeexKeyView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: 132)
-                    .padding(.top, 34)
+                    .padding(.top, 30)
 
                 Text("Key")
                     .font(.system(size: 26, weight: .black))
