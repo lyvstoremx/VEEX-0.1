@@ -1021,6 +1021,7 @@ struct VeeexContacts: View {
         HStack(spacing: 8) {
             chip(icon: "paperplane.fill", title: "Contacto", url: "https://t.me/levibrouh")
             chip(icon: "megaphone.fill", title: "Canal", url: "https://t.me/levibrouhs")
+            chip(icon: "bubble.left.and.bubble.right.fill", title: "Grupo", url: "https://t.me/brouhscheat")
         }
     }
 
@@ -1626,6 +1627,11 @@ struct VeeexKeyView: View {
                     .font(.system(size: 26, weight: .black))
                     .tracking(3)
                     .foregroundStyle(tinta)
+
+                VeeexSupportBadge(
+                    supported: VeeexSupport.isSupported,
+                    detail: "\(VeeexSupport.currentText) · \(VeeexSupport.rangeText)"
+                )
 
                 if tier.requiresKey {
                     if hasStored && storedMatchesTier {
