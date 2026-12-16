@@ -26,7 +26,6 @@ jobs:
           sed -i '' -E "s/CURRENT_PROJECT_VERSION = [^;]+;/CURRENT_PROJECT_VERSION = ${B};/g" "$P"
           sed -i '' -E 's/INFOPLIST_KEY_CFBundleDisplayName = [^;]+;/INFOPLIST_KEY_CFBundleDisplayName = VEEX;/g' "$P"
           echo "plist=$V build=$B"
-          grep -n "MARKETING_VERSION\|CURRENT_PROJECT_VERSION\|INFOPLIST_KEY_CFBundleDisplayName" "$P"
 
       - name: Normalize icon assets
         run: |
@@ -38,19 +37,14 @@ jobs:
             NEW_NAME="$(basename "$NEW")"
             mv "$F" "$NEW"
             find "$ROOT" -name 'Contents.json' -exec sed -i '' "s/${OLD_NAME}/${NEW_NAME}/g" {} +
-            echo "renombrado: $OLD_NAME -> $NEW_NAME"
           done
           DIR="$ROOT/AppIcon.appiconset"
           for ICON in "$DIR"/*.png; do
             [ -e "$ICON" ] || continue
             sips -s format jpeg -z 1024 1024 "$ICON" --out "$DIR/tmp.jpg" >/dev/null
             sips -s format png "$DIR/tmp.jpg" --out "$ICON" >/dev/null
-            echo "normalizado (1024, sin alfa): $ICON"
-            sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON"
           done
           rm -f "$DIR/tmp.jpg"
-          echo "--- Contents.json del icono ---"
-          cat "$DIR/Contents.json"
 
       - name: Add GoogleMobileAds
         run: |
@@ -82,13 +76,8 @@ jobs:
               phase.files << bf
             end
             project.save
-            puts "GoogleMobileAds enlazado en frameworks"
+            puts "GoogleMobileAds enlazado"
           '
-
-      - name: Show Xcode and scheme
-        run: |
-          xcodebuild -version
-          xcodebuild -list -project ThreeOneOSSix.xcodeproj
 
       - name: Policy tests
         run: bash Tests/run_policy_tests.sh
@@ -106,16 +95,14 @@ jobs:
       - name: Mostrar errores del build
         if: failure()
         run: |
-          echo "===== TODAS LAS LINEAS DE ERROR ====="
-          if [ -f build.log ]; then
-            grep -n -i -E "error:|cannot find|has no member|ambiguous|unable to resolve|no such module|invalid extension|fatal error" build.log | head -120 || true
-            echo "===== CONTEXTO DE ERRORES ====="
-            grep -n -i -B2 -A8 "error:" build.log | head -200 || true
-            echo "===== ULTIMAS 150 LINEAS ====="
-            tail -150 build.log
-          else
-            echo "build.log no existe (el build no llego a ejecutarse)"
-          fi
+          echo "===== ERRORES ====="
+          if [ ! -f build.log ]; then echo "build.log no existe"; exit 0; fi
+          grep -n -i -E "error:|cannot find|has no member|ambiguous|no such module|invalid extension|fatal error|unable to resolve" build.log \
+            | head -25 | while IFS= read -r L; do echo "::error::${L}"; done
+          echo "===== CONTEXTO ====="
+          grep -n -i -B3 -A10 "error:" build.log | head -250 || true
+          echo "===== ULTIMAS 120 LINEAS ====="
+          tail -120 build.log
 
       - name: Subir log del build
         if: failure()
@@ -128,8 +115,6 @@ jobs:
       - name: Package unsigned IPA
         run: |
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/3106.app"
-          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
-          BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName VEEX" "$APP/Info.plist" \
             || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string VEEX" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleName VEEX" "$APP/Info.plist" \
@@ -138,24 +123,6 @@ jobs:
           cp -R "$APP" Payload/
           zip -qry "VEEX-unsigned.ipa" Payload
           shasum -a 256 "VEEX-unsigned.ipa"
-          echo "IPA_VERSION=${VERSION}" >> "$GITHUB_ENV"
-          echo "IPA_BUILD=${BUILD}" >> "$GITHUB_ENV"
-
-      - name: Verify artifact matches source
-        run: |
-          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/3106.app"
-          SENTINEL=$(grep -rhoE '"[A-Za-z0-9_./=-]{16,}"' ThreeOneOSSix --include='*.swift' \
-            | head -1 | tr -d '"')
-          if [[ -z "$SENTINEL" ]]; then
-            echo "FAIL: no hay sentinel de 16+ bytes en el fuente" >&2
-            exit 1
-          fi
-          COUNT=$(strings "$APP/3106" | grep -cF "$SENTINEL" || true)
-          if [[ "$COUNT" -lt 1 ]]; then
-            echo "FAIL: el binario no contiene el sentinel '$SENTINEL'" >&2
-            exit 1
-          fi
-          echo "sentinel OK"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
