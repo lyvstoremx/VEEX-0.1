@@ -16,43 +16,56 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Sync project version and display name
+        run: |
+          set -e
+          P="ThreeOneOSSix.xcodeproj/project.pbxproj"
+          V=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" ThreeOneOSSix/Info.plist)
+          B=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" ThreeOneOSSix/Info.plist)
+          sed -i '' -E "s/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = ${V};/g" "$P"
+          sed -i '' -E "s/CURRENT_PROJECT_VERSION = [^;]+;/CURRENT_PROJECT_VERSION = ${B};/g" "$P"
+          sed -i '' -E 's/INFOPLIST_KEY_CFBundleDisplayName = [^;]+;/INFOPLIST_KEY_CFBundleDisplayName = VEEX;/g' "$P"
+          echo "plist=$V build=$B"
+          grep -n "MARKETING_VERSION\|CURRENT_PROJECT_VERSION\|INFOPLIST_KEY_CFBundleDisplayName" "$P"
+
       - name: Normalize app icon
         run: |
           set -e
           DIR="ThreeOneOSSix/Assets.xcassets/AppIcon.appiconset"
-          echo "antes:"
-          ls -la "$DIR"
           for ICON in "$DIR"/*.png "$DIR"/*.PNG; do
             [ -e "$ICON" ] || continue
             sips -s format jpeg -z 1024 1024 "$ICON" --out "$DIR/tmp.jpg" >/dev/null
             sips -s format png "$DIR/tmp.jpg" --out "$ICON" >/dev/null
-            echo "normalizado (sin alfa, 1024x1024): $ICON"
-            sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON"
+            echo "normalizado: $ICON"
           done
           rm -f "$DIR/tmp.jpg"
 
       - name: Add GoogleMobileAds
         run: |
           set -e
-          sudo gem install xcodeproj --no-document
-          ruby <<'RB'
-          require 'xcodeproj'
-          project = Xcodeproj::Project.open('ThreeOneOSSix.xcodeproj')
-          target = project.targets.find { |t| t.name == '3106' } || project.targets.first
-          pkg = project.new(Xcodeproj::Project::Object::XCRemoteSwiftPackageReference)
-          pkg.repositoryURL = 'https://github.com/googleads/swift-package-manager-google-mobile-ads'
-          pkg.requirement = { 'kind' => 'upToNextMajorVersion', 'minimumVersion' => '11.0.0' }
-          project.root_object.package_references << pkg
-          dep = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
-          dep.package = pkg
-          dep.product_name = 'GoogleMobileAds'
-          target.package_product_dependencies << dep
-          file = project.new(Xcodeproj::Project::Object::PBXBuildFile)
-          file.product_ref = dep
-          target.frameworks_build_phase.files << file
-          project.save
-          puts "GoogleMobileAds agregado al target #{target.name}"
-          RB
+          gem install xcodeproj --no-document
+          ruby -e '
+            require "xcodeproj"
+            project = Xcodeproj::Project.open("ThreeOneOSSix.xcodeproj")
+            target = project.targets.find { |t| t.name == "3106" } or abort "target 3106 no encontrado"
+            url = "https://github.com/googleads/swift-package-manager-google-mobile-ads.git"
+            pkg = project.root_object.package_references.find { |p| p.repositoryURL == url }
+            if pkg.nil?
+              pkg = project.new(Xcodeproj::Project::Object::XCRemoteSwiftPackageReference)
+              pkg.repositoryURL = url
+              pkg.requirement = { "kind" => "upToNextMajorVersion", "minimumVersion" => "11.0.0" }
+              project.root_object.package_references << pkg
+            end
+            if target.package_product_dependencies.none? { |d| d.product_name == "GoogleMobileAds" }
+              dep = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+              dep.package = pkg
+              dep.product_name = "GoogleMobileAds"
+              target.package_product_dependencies << dep
+              target.frameworks_build_phase.add_file_reference(dep)
+            end
+            project.save
+            puts "GoogleMobileAds listo"
+          '
 
       - name: Show Xcode and scheme
         run: |
@@ -68,6 +81,7 @@ jobs:
           xcodebuild -project ThreeOneOSSix.xcodeproj -scheme 3106 \
             -configuration Release -sdk iphoneos \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SPM" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log
 
@@ -75,11 +89,14 @@ jobs:
         if: failure()
         run: |
           echo "===== LINEAS DE ERROR ====="
-          grep -nE "error:|fatal error:|failed with a nonzero exit code|actool|The app icon set|has an unassigned child|alpha channel" build.log \
-            | head -60 \
-            | while IFS= read -r line; do echo "::error::$line"; done
-          echo "===== ULTIMAS 80 LINEAS DEL LOG ====="
-          tail -80 build.log
+          if [ -f build.log ]; then
+            grep -nE "error:|fatal error:|failed with a nonzero exit code|actool|The app icon set|alpha channel" build.log \
+              | head -60 | while IFS= read -r line; do echo "::error::$line"; done
+            echo "===== ULTIMAS 80 LINEAS DEL LOG ====="
+            tail -80 build.log
+          else
+            echo "build.log no existe (el build no llego a ejecutarse)"
+          fi
 
       - name: Package unsigned IPA
         run: |
@@ -94,7 +111,6 @@ jobs:
           cp -R "$APP" Payload/
           zip -qry "VEEX-unsigned.ipa" Payload
           shasum -a 256 "VEEX-unsigned.ipa"
-          echo "IPA=VEEX-unsigned.ipa" >> "$GITHUB_ENV"
           echo "IPA_VERSION=${VERSION}" >> "$GITHUB_ENV"
           echo "IPA_BUILD=${BUILD}" >> "$GITHUB_ENV"
 
@@ -104,16 +120,15 @@ jobs:
           SENTINEL=$(grep -rhoE '"[A-Za-z0-9_./=-]{16,}"' ThreeOneOSSix --include='*.swift' \
             | head -1 | tr -d '"')
           if [[ -z "$SENTINEL" ]]; then
-            echo "FAIL: no >=16 byte source sentinel found" >&2
+            echo "FAIL: no hay sentinel de 16+ bytes en el fuente" >&2
             exit 1
           fi
           COUNT=$(strings "$APP/3106" | grep -cF "$SENTINEL" || true)
           if [[ "$COUNT" -lt 1 ]]; then
-            echo "FAIL: release artifact missing source sentinel '$SENTINEL'" >&2
-            echo "The packaged binary does not match the current source tree." >&2
+            echo "FAIL: el binario no contiene el sentinel '$SENTINEL'" >&2
             exit 1
           fi
-          echo "artifact sentinel OK (sentinel=$SENTINEL count=$COUNT)"
+          echo "sentinel OK"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
