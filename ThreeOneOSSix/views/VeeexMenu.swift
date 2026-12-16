@@ -209,42 +209,11 @@ enum VeeexTheme {
     static let textSecondary = Color(white: 0.55)
     static let soportado = Color(red: 0.24, green: 0.88, blue: 0.50)
     static let bad = Color(red: 1.0, green: 0.30, blue: 0.30)
-
-    static let chrome = LinearGradient(
-        stops: [
-            .init(color: Color(red: 1.0, green: 0.76, blue: 0.72), location: 0.0),
-            .init(color: Color(red: 0.98, green: 0.34, blue: 0.30), location: 0.30),
-            .init(color: Color(red: 0.62, green: 0.06, blue: 0.10), location: 0.50),
-            .init(color: Color(red: 1.0, green: 0.44, blue: 0.38), location: 0.72),
-            .init(color: Color(red: 0.66, green: 0.08, blue: 0.12), location: 1.0)
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
 }
 
 struct VeeexPalette {
     let accent: Color
     let edge: Color
-    let chrome: LinearGradient
-}
-
-// MARK: - Recursos
-
-enum VeeexAssets {
-    static func url(_ prefix: String) -> URL? {
-        let root = Bundle.main.urls(forResourcesWithExtension: nil, subdirectory: nil) ?? []
-        if let hit = root.first(where: { $0.lastPathComponent.lowercased().hasPrefix(prefix.lowercased()) }) {
-            return hit
-        }
-        let patched = Bundle.main.urls(forResourcesWithExtension: nil, subdirectory: "Patches") ?? []
-        return patched.first { $0.lastPathComponent.lowercased().hasPrefix(prefix.lowercased()) }
-    }
-
-    static func image(_ prefix: String) -> UIImage? {
-        guard let url = url(prefix), let data = try? Data(contentsOf: url) else { return nil }
-        return UIImage(data: data)
-    }
 }
 
 // MARK: - Fondo
@@ -271,13 +240,6 @@ struct VeeexBackdrop: View {
                     ],
                     startPoint: .top,
                     endPoint: .bottom
-                )
-
-                RadialGradient(
-                    colors: [.clear, Color.black.opacity(dim * 0.85)],
-                    center: .center,
-                    startRadius: 90,
-                    endRadius: 430
                 )
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -335,59 +297,24 @@ enum VeeexGame: String, CaseIterable, Identifiable {
     var available: Bool { self == .normal }
 }
 
-// MARK: - Planes
+// MARK: - Plan
 
 enum VeeexTier: String, CaseIterable, Identifiable {
     case free, basic, premium
 
     var id: String { rawValue }
     var title: String { rawValue.uppercased() }
-
-    var palette: VeeexPalette {
-        switch self {
-        case .free, .basic, .premium:
-            return VeeexPalette(
-                accent: VeeexTheme.accent,
-                edge: VeeexTheme.edge,
-                chrome: VeeexTheme.chrome
-            )
-        }
-    }
-
     var requiresKey: Bool { self != .free }
 
-    var keyPlaceholder: String {
-        switch self {
-        case .free: return ""
-        case .basic: return "VEEX-BASIC-XXXX-XXXX_XXXX"
-        case .premium: return "VEEX-XXXX-XXXX-XXXX-XXXX-XXXX"
-        }
-    }
+    var keyPlaceholder: String { "VEEX-XXXX-XXXX-XXXX-XXXX-XXXX" }
 
-    var aimNames: [String] {
-        switch self {
-        case .free:
-            return ["aim_head"]
-        case .basic:
-            return ["aim_head", "aim_pecho", "aim_head_antena", "aim_pecho_antena"]
-        case .premium:
-            return VeeexAim.allCases.map(\.packageName)
-        }
-    }
+    var aimNames: [String] { VeeexAim.allCases.map(\.packageName) }
 
     var holoNames: [String] {
-        switch self {
-        case .free:
-            return ["holo_armas_verde", "holo_pj_verde"]
-        case .basic:
-            return ["holo_armas_amarillo", "holo_armas_azul", "holo_armas_rosa",
-                    "holo_pj_amarillo", "holo_pj_azul", "holo_pj_rosa"]
-        case .premium:
-            return ["holo_armas_negro", "holo_armas_robo_rojo", "holo_armas_robo_azul",
-                    "holo_armas_x_cian", "holo_armas_x_rosamorado",
-                    "holo_pj_negro", "holo_pj_robo_rojo", "holo_pj_robo_azul",
-                    "holo_pj_x_cian", "holo_pj_x_rosamorado"]
-        }
+        ["holo_armas_negro", "holo_armas_robo_rojo", "holo_armas_robo_azul",
+         "holo_armas_x_cian", "holo_armas_x_rosamorado",
+         "holo_pj_negro", "holo_pj_robo_rojo", "holo_pj_robo_azul",
+         "holo_pj_x_cian", "holo_pj_x_rosamorado"]
     }
 }
 
@@ -1154,7 +1081,6 @@ struct VeeexRootView: View {
                 VeeexOutdatedView(onRetry: { Task { await checkState() } })
             } else if showKeyScreen || !unlocked {
                 VeeexKeyView(
-                    tier: .premium,
                     storedKey: storedKey,
                     expiry: expiryStamp,
                     onSave: save,
@@ -1171,7 +1097,6 @@ struct VeeexRootView: View {
                 )
             } else {
                 VeeexMenuView(
-                    tier: .premium,
                     game: game ?? .normal,
                     onChangeGame: { game = nil },
                     onSettings: { showKeyScreen = true },
@@ -1269,7 +1194,6 @@ struct VeeexRootView: View {
 // MARK: - Keys
 
 struct VeeexKeyView: View {
-    var tier: VeeexTier
     var storedKey: String
     var expiry: Double
     var onSave: (String, Double) -> Void
@@ -1295,7 +1219,7 @@ struct VeeexKeyView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                Image("veeex_logo")
+                Image("veeex_icon")
                     .resizable()
                     .scaledToFit()
                     .frame(height: 74)
@@ -1471,7 +1395,7 @@ struct VeeexKeyView: View {
                         error = nil
                     }
 
-                Text(tier.keyPlaceholder)
+                Text(VeeexTier.premium.keyPlaceholder)
                     .font(.system(size: 9, design: .monospaced))
                     .foregroundStyle(suave)
             }
@@ -1505,7 +1429,7 @@ struct VeeexKeyView: View {
         busy = true
         error = nil
         Task {
-            let reply = await VeeexGate.open(key: storedKey, tier: tier)
+            let reply = await VeeexGate.open(key: storedKey, tier: .premium)
             await MainActor.run {
                 busy = false
                 if reply.ok {
@@ -1544,7 +1468,7 @@ struct VeeexKeyView: View {
                 stamp = outcome.expiresAt ?? 0
             }
 
-            let reply = await VeeexGate.open(key: value, tier: tier)
+            let reply = await VeeexGate.open(key: value, tier: .premium)
             await MainActor.run {
                 busy = false
                 if reply.ok {
@@ -1695,7 +1619,6 @@ enum VeeexTab: String, CaseIterable, Identifiable {
 }
 
 struct VeeexMenuView: View {
-    let tier: VeeexTier
     let game: VeeexGame
     var onChangeGame: () -> Void
     var onSettings: () -> Void
@@ -1735,14 +1658,14 @@ struct VeeexMenuView: View {
     private var pjActive: String? { holos.first(where: { !VeeexCatalog.isWeapon($0) }) }
 
     private func holosFor(_ prefix: String) -> [String] {
-        tier.holoNames.filter { $0.hasPrefix(prefix) && VeeexComposer.has($0) }
+        VeeexTier.premium.holoNames.filter { $0.hasPrefix(prefix) && VeeexComposer.has($0) }
     }
 
     private var armasNames: [String] { holosFor("holo_armas_") }
     private var pjNames: [String] { holosFor("holo_pj_") }
 
     private func aims(antena: Bool) -> [VeeexAim] {
-        tier.aimNames
+        VeeexTier.premium.aimNames
             .filter { $0.hasSuffix("_antena") == antena && VeeexComposer.has($0) }
             .compactMap { VeeexAim(rawValue: String($0.dropFirst(4))) }
             .filter { $0 != .drag && $0 != .dragAntena }
@@ -1769,12 +1692,10 @@ struct VeeexMenuView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Image("veeex_bg")
+                    Image("veeex_logo")
                         .resizable()
-                        .scaledToFill()
-                        .frame(height: 320)
+                        .scaledToFit()
                         .frame(maxWidth: .infinity)
-                        .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 18))
 
                     header
@@ -1963,10 +1884,10 @@ struct VeeexMenuView: View {
 
         do {
             if !VeeexGate.valid {
-                let reply = await VeeexGate.open(key: storedKey, tier: tier)
+                let reply = await VeeexGate.open(key: storedKey, tier: .premium)
                 guard reply.ok else { throw VeeexNetError.session }
             }
-            try await VeeexPackages.sync(tier: tier)
+            try await VeeexPackages.sync(tier: .premium)
         } catch {
             loadError = error.localizedDescription
         }
@@ -2281,7 +2202,7 @@ struct VeeexMenuView: View {
         errorText = nil
 
         if !VeeexGate.valid {
-            let reply = await VeeexGate.open(key: storedKey, tier: tier)
+            let reply = await VeeexGate.open(key: storedKey, tier: .premium)
             if !reply.ok {
                 if reply.message != "Sin conexión" {
                     VeeexPackages.clear()
