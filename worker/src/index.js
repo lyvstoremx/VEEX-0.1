@@ -635,6 +635,18 @@ async function onCallback(env, cq) {
       return edit(env, chat, mid, `🚫 ${n} keys borradas.`, kb([backRow("rev")]));
     }
     if (data === "promo") return promoPanel(env, chat, mid);
+    if (head === "pdel") {
+      const list = await promoList(env);
+      list.splice(Number(a), 1);
+      await env.KEYS_KV.put("promo:list", JSON.stringify(list));
+      return edit(
+        env,
+        chat,
+        mid,
+        "🗑 Borrado.",
+        kb([[{ text: "📋 Ver textos", callback_data: "p:list" }], backRow("promo")])
+      );
+    }
     if (head === "p") {
       const cfg = await promoConfig(env);
       if (a === "on") cfg.on = true;
@@ -654,8 +666,13 @@ async function onCallback(env, cq) {
       }
       if (a === "list") {
         const list = await promoList(env);
-        const txt = list.map((t, i) => `${i + 1}. ${t}`).join("\n\n") || "Vacío";
-        return edit(env, chat, mid, txt, kb([backRow("promo")]));
+        if (!list.length) return edit(env, chat, mid, "Vacío", kb([backRow("promo")]));
+        const cuerpo = list.map((t, i) => `${i + 1}. ${t}`).join("\n\n");
+        const botones = list.map((_, i) => ({ text: `🗑 ${i + 1}`, callback_data: `pdel:${i}` }));
+        const rows = [];
+        for (let i = 0; i < botones.length; i += 4) rows.push(botones.slice(i, i + 4));
+        rows.push(backRow("promo"));
+        return edit(env, chat, mid, cuerpo, kb(rows));
       }
       await env.KEYS_KV.put("promo:cfg", JSON.stringify(cfg));
       return promoPanel(env, chat, mid);
