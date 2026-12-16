@@ -425,7 +425,7 @@ enum VeeexAuth {
     static let endpoint = URL(string: "https://veeex-gate.lyvstoremxweb.workers.dev/validate")!
     private static let secretParts = ["VEEX-A", "PP-K3", "X9"]
     static var appSecret: String { secretParts.joined() }
-    static let appVersion = "4"
+    static let appVersion = "7"
     static var marketingVersion: String { VeeexVersion.marketing }
 
     struct Outcome {
