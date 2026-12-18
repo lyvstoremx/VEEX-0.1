@@ -110,6 +110,7 @@ final class VeeexAds: NSObject, ObservableObject {
     @Published var busy = false
     @Published var note: String?
 
+    private var current: RewardedAd?
     private var remaining = 0
     private var horas = 0
     private var started = false
@@ -117,11 +118,15 @@ final class VeeexAds: NSObject, ObservableObject {
     private var fails = 0
     private var onDone: ((Int) -> Void)?
     private var watchdog: Task<Void, Never>?
+    private var stuck: Task<Void, Never>?
 
     func start(ads: Int, horas: Int, onDone: @escaping (Int) -> Void) {
         guard !busy else { return }
         watchdog?.cancel()
         watchdog = nil
+        stuck?.cancel()
+        stuck = nil
+        current = nil
         busy = true
         note = nil
         remaining = max(1, ads)
@@ -143,7 +148,7 @@ final class VeeexAds: NSObject, ObservableObject {
     }
 
     private func load() {
-        guard busy, remaining > 0 else { return }
+        guard busy, remaining > 0, current == nil else { return }
         note = "Cargando anuncio \(remaining)…"
         armWatchdog()
         RewardedAd.load(with: usingTest ? Self.testUnit : Self.unit, request: Request()) { [weak self] ad, _ in
@@ -161,7 +166,7 @@ final class VeeexAds: NSObject, ObservableObject {
     }
 
     private func retry() {
-        guard busy else { return }
+        guard busy, current == nil else { return }
         fails += 1
         if fails >= 2 { usingTest = true }
         if fails > 10 {
@@ -171,7 +176,7 @@ final class VeeexAds: NSObject, ObservableObject {
         note = "Reintentando…"
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 900_000_000)
-            guard self.busy else { return }
+            guard self.busy, self.current == nil else { return }
             self.load()
         }
     }
@@ -180,7 +185,7 @@ final class VeeexAds: NSObject, ObservableObject {
         watchdog?.cancel()
         watchdog = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 12_000_000_000)
-            guard !Task.isCancelled, self.busy else { return }
+            guard !Task.isCancelled, self.busy, self.current == nil else { return }
             self.retry()
         }
     }
@@ -190,9 +195,37 @@ final class VeeexAds: NSObject, ObservableObject {
             retry()
             return
         }
+        current = ad
         ad.fullScreenContentDelegate = self
         note = "Mira el anuncio (\(remaining))"
         ad.present(from: root) { }
+        armStuck()
+    }
+
+    private func armStuck() {
+        stuck?.cancel()
+        stuck = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000_000)
+            guard !Task.isCancelled, self.busy, self.current != nil else { return }
+            self.current = nil
+            self.advance()
+        }
+    }
+
+    private func advance() {
+        stuck?.cancel()
+        watchdog?.cancel()
+        remaining -= 1
+        guard remaining > 0 else {
+            finish(horas, "Listo")
+            return
+        }
+        note = "Preparando el siguiente…"
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard self.busy, self.current == nil else { return }
+            self.load()
+        }
     }
 
     private static var top: UIViewController? {
@@ -209,6 +242,9 @@ final class VeeexAds: NSObject, ObservableObject {
     private func finish(_ horas: Int?, _ message: String) {
         watchdog?.cancel()
         watchdog = nil
+        stuck?.cancel()
+        stuck = nil
+        current = nil
         busy = false
         note = message
         let done = onDone
@@ -220,15 +256,9 @@ final class VeeexAds: NSObject, ObservableObject {
 extension VeeexAds: FullScreenContentDelegate {
     nonisolated func fullScreenContentDidDismiss(_ ad: FullScreenPresentingAd) {
         Task { @MainActor in
-            remaining -= 1
-            if remaining > 0 {
-                note = "Preparando el siguiente…"
-                try? await Task.sleep(nanoseconds: 900_000_000)
-                guard busy else { return }
-                load()
-            } else {
-                finish(horas, "Listo")
-            }
+            guard current != nil else { return }
+            current = nil
+            advance()
         }
     }
 
@@ -237,6 +267,9 @@ extension VeeexAds: FullScreenContentDelegate {
         didFailToPresentWithError error: Error
     ) {
         Task { @MainActor in
+            guard current != nil else { return }
+            current = nil
+            stuck?.cancel()
             retry()
         }
     }
