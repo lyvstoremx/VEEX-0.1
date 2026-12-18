@@ -199,14 +199,31 @@ final class VeeexAds: NSObject, ObservableObject {
         ad.fullScreenContentDelegate = self
         note = "Mira el anuncio (\(remaining))"
         ad.present(from: root) { }
-        armStuck()
+        watchClose(from: root)
     }
 
-    private func armStuck() {
+    private func watchClose(from root: UIViewController) {
         stuck?.cancel()
         stuck = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 150_000_000_000)
-            guard !Task.isCancelled, self.busy, self.current != nil else { return }
+            var seen = false
+            var gone = 0
+            for tick in 0..<600 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled, self.busy else { return }
+
+                if root.presentedViewController != nil {
+                    seen = true
+                    gone = 0
+                } else if seen {
+                    gone += 1
+                    if gone >= 2 { break }
+                } else if tick >= 60 {
+                    self.current = nil
+                    self.retry()
+                    return
+                }
+            }
+            guard self.busy, self.current != nil else { return }
             self.current = nil
             self.advance()
         }
@@ -1034,7 +1051,7 @@ enum VeeexExport {
 
         let target = folder.appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.removeItem(at: target)
-        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try! FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
 
         var count = 0
         for rule in decoded.project.rules {
