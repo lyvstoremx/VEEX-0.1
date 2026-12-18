@@ -108,10 +108,24 @@ async function versionOk(env, v) {
 // ---------- paquetes ----------
 
 async function pkgGet(env, name) {
+  const tries = [name, name + ".3106"];
   try {
     if (env.PKG) {
-      const obj = await env.PKG.get(name);
-      if (obj) return obj.arrayBuffer();
+      for (const key of tries) {
+        const obj = await env.PKG.get(key);
+        if (obj) return obj.arrayBuffer();
+      }
+      let cursor;
+      do {
+        const listed = await env.PKG.list({ cursor, limit: 1000 });
+        for (const o of listed.objects) {
+          const base = String(o.key || "").split("/").pop();
+          if (base !== name && base !== name + ".3106") continue;
+          const obj = await env.PKG.get(o.key);
+          if (obj) return obj.arrayBuffer();
+        }
+        cursor = listed.truncated ? listed.cursor : undefined;
+      } while (cursor);
     }
   } catch {}
   return (await env.PACKS_KV.get(name, "arrayBuffer")) || null;
@@ -203,6 +217,7 @@ async function createKey(env, opts, by) {
     exp: opts.dur ? Date.now() + opts.dur : 0,
     dur: opts.dur || 0,
     free: !!opts.free,
+    hwid: opts.hwid || "",
     by: String(by || 0),
     created: Date.now()
   });
@@ -268,14 +283,13 @@ function adminKb() {
 
 const RES_TEXT = `🤝 <b>VEEX · REVENDEDOR</b>
 
-Crea keys de 1h, 6h, 24h, 7d o 30d.
+Crea keys de 1 día, 7 días, 15 días o 1 mes.
 Puedes resetearlas y borrarlas.`;
 
 function resKb() {
   return kb([
-    [{ text: "1 HORA", callback_data: "rg:1h" }, { text: "6 HORAS", callback_data: "rg:6h" }],
-    [{ text: "24 HORAS", callback_data: "rg:24h" }, { text: "7 DÍAS", callback_data: "rg:7d" }],
-    [{ text: "30 DÍAS", callback_data: "rg:30d" }],
+    [{ text: "1 DÍA", callback_data: "rg:1d" }, { text: "7 DÍAS", callback_data: "rg:7d" }],
+    [{ text: "15 DÍAS", callback_data: "rg:15d" }, { text: "1 MES", callback_data: "rg:30d" }],
     [{ text: "📋 Mis keys", callback_data: "rk:0" }],
     contactRow()
   ]);
@@ -892,6 +906,11 @@ async function validate(env, body) {
   const info = await readKey(env, key);
   if (!info) return json({ ok: false, reason: "unknown" }, 401);
   if (info.exp && info.exp < Date.now()) return json({ ok: false, reason: "expired" }, 401);
+  if (info.hwid && info.hwid !== hwid) return json({ ok: false, reason: "device_mismatch" }, 401);
+  if (!info.hwid) {
+    info.hwid = hwid;
+    await putKey(env, key, info);
+  }
   return json({ ok: true, expiresAt: info.exp || 0 });
 }
 
@@ -915,6 +934,11 @@ async function session(env, body) {
     const info = await readKey(env, key);
     if (!info) return json({ ok: false, reason: "unknown" }, 401);
     if (info.exp && info.exp < Date.now()) return json({ ok: false, reason: "expired" }, 401);
+    if (info.hwid && info.hwid !== hwid) return json({ ok: false, reason: "device_mismatch" }, 401);
+    if (!info.hwid) {
+      info.hwid = hwid;
+      await putKey(env, key, info);
+    }
   }
 
   const token = block(24).toLowerCase() + block(24).toLowerCase();
@@ -1012,7 +1036,7 @@ export default {
       const cd = Number((await env.KEYS_KV.get(`cd:${hwid}`)) || 0);
       if (cd > Date.now()) return json({ ok: false, reason: "cooldown", retry: cd - Date.now() }, 429);
 
-      const key = await createKey(env, { dur: hours * 3600000, hours, free: true }, 0);
+      const key = await createKey(env, { dur: hours * 3600000, hours, free: true, hwid }, 0);
       await env.KEYS_KV.put(`cd:${hwid}`, String(Date.now() + HOURS[hours] * 3600000));
       return json({ ok: true, key, hours });
     }
