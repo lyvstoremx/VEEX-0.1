@@ -105,6 +105,47 @@ async function versionOk(env, v) {
   return Number(v || 0) >= Number(s.minVersion || 0);
 }
 
+// ---------- paquetes ----------
+
+async function pkgGet(env, name) {
+  try {
+    if (env.PKG) {
+      const obj = await env.PKG.get(name);
+      if (obj) return obj.arrayBuffer();
+    }
+  } catch {}
+  return (await env.PACKS_KV.get(name, "arrayBuffer")) || null;
+}
+
+async function pkgNames(env) {
+  const out = new Set();
+  let err = null;
+  try {
+    if (!env.PKG) throw new Error("sin binding PKG");
+    let cursor;
+    do {
+      const listed = await env.PKG.list({ cursor, limit: 1000 });
+      for (const o of listed.objects) {
+        const k = String(o.key || "").split("/").pop();
+        if (k && k.endsWith(".3106")) out.add(k.slice(0, -5));
+      }
+      cursor = listed.truncated ? listed.cursor : undefined;
+    } while (cursor);
+  } catch (e) {
+    err = String((e && e.message) || e);
+  }
+  if (!out.size) {
+    try {
+      const list = await env.PACKS_KV.list({ limit: 1000 });
+      for (const k of list.keys) {
+        const n = k.name.split("/").pop();
+        if (n && n.endsWith(".3106")) out.add(n.slice(0, -5));
+      }
+    } catch {}
+  }
+  return { names: [...out].sort(), err };
+}
+
 // ---------- master ----------
 
 async function masterBind(env, hwid) {
@@ -319,7 +360,8 @@ async function stats(env) {
   }
   const res = await env.KEYS_KV.list({ limit: 1000, prefix: "res:" });
   const s = await state(env);
-  return `📊 <b>Stats</b>\n\nKeys vivas: ${vivas}\nDe esas gratis: ${gratis}\nTotal registradas: ${todas.length}\nRevendedores: ${res.keys.length}\nminVersion: ${s.minVersion || 0}`;
+  const packs = await pkgNames(env);
+  return `📊 <b>Stats</b>\n\nKeys vivas: ${vivas}\nDe esas gratis: ${gratis}\nTotal registradas: ${todas.length}\nRevendedores: ${res.keys.length}\nPaquetes: ${packs.names.length}\nminVersion: ${s.minVersion || 0}`;
 }
 
 // ---------- revendedores ----------
@@ -606,7 +648,14 @@ async function onCallback(env, cq) {
       return edit(env, chat, mid, "♻️ Dispositivo liberado.", kb([backRow("master")]));
     }
     if (data === "up") {
-      return edit(env, chat, mid, "📦 Manda el archivo .3106 y lo subo con su nombre.", kb([backRow("m")]));
+      const p = await pkgNames(env);
+      return edit(
+        env,
+        chat,
+        mid,
+        `📦 Manda el archivo .3106 y lo subo con su nombre.\n\nAhora hay: ${p.names.length}`,
+        kb([backRow("m")])
+      );
     }
     if (data === "toggle") {
       const s = await state(env);
@@ -703,6 +752,22 @@ async function onText(env, msg) {
 
   const r = await role(env, chat);
 
+  if (r === "admin" && msg.document) {
+    const name = (msg.document.file_name || "").trim();
+    if (!/^[A-Za-z0-9_\-]+\.3106$/.test(name)) {
+      return send(env, chat, "Nombre inválido. Tiene que terminar en <code>.3106</code>.", kb([backRow("m")]));
+    }
+    const info = await tg(env, "getFile", { file_id: msg.document.file_id });
+    const path = info?.result?.file_path;
+    if (!path) return send(env, chat, "Falló la descarga.", kb([backRow("m")]));
+    const res = await fetch(`https://api.telegram.org/file/bot${tokenOf(env)}/${path}`);
+    if (!res.ok) return send(env, chat, "Falló la descarga.", kb([backRow("m")]));
+    const buf = await res.arrayBuffer();
+    if (env.PKG) await env.PKG.put(name, buf);
+    await env.PACKS_KV.put(name, buf);
+    return send(env, chat, `✅ <code>${name}</code> · ${(buf.byteLength / 1024).toFixed(0)} KB`, kb([backRow("m")]));
+  }
+
   if (text === "/id") return send(env, chat, `<code>${chat}</code>`);
 
   if (text.startsWith("/start")) return menu(env, chat, 0);
@@ -717,10 +782,11 @@ async function onText(env, msg) {
   }
 
   if (r === "admin" && text === "/diag") {
+    const p = await pkgNames(env);
     return send(
       env,
       chat,
-      `kv ${!!env.KEYS_KV}\nmasterTail ${masterOf(env).slice(-4)}\nminVersion ${(await state(env)).minVersion || 0}\ngrupo ${env.GRUPO || "falta"}\nadmin ${adminOf(env)}`
+      `kv ${!!env.KEYS_KV}\nr2 ${!!env.PKG}\npkgs ${p.names.length}${p.err ? ` err ${p.err}` : ""}\nmasterTail ${masterOf(env).slice(-4)}\nminVersion ${(await state(env)).minVersion || 0}\ngrupo ${env.GRUPO || "falta"}\nadmin ${adminOf(env)}`
     );
   }
 
@@ -856,9 +922,8 @@ async function session(env, body) {
   return json({ ok: true, token });
 }
 
-async function tokenOk(env, request, hwid) {
-  const token = request.headers.get("t") || "";
-  if (!token) return false;
+async function tokenOk(env, token, hwid) {
+  if (!token || !hwid) return false;
   const raw = await env.KEYS_KV.get(`tok:${token}`);
   if (!raw) return false;
   try {
@@ -899,9 +964,13 @@ export default {
       } catch (e) {
         probe = String(e);
       }
+      const p = await pkgNames(env);
       return json({
         kv,
         probe,
+        r2: !!env.PKG,
+        pkgs: p.names.length,
+        pkgErr: p.err,
         token: !!env.BOT_TOKEN,
         masterTail: masterOf(env).slice(-4),
         minVersion: (await state(env)).minVersion || 0,
@@ -949,16 +1018,17 @@ export default {
     }
 
     if (path === "/catalog") {
-      const list = await env.PACKS_KV.list({ limit: 1000 });
-      return json({ ok: true, packs: list.keys.map((k) => k.name) });
+      const p = await pkgNames(env);
+      return json({ ok: true, packs: p.names, err: p.err });
     }
 
     if (path.startsWith("/pkg/")) {
       const name = path.slice(5);
-      const h = request.headers.get("h") || "";
+      const h = request.headers.get("h") || url.searchParams.get("h") || "";
+      const t = request.headers.get("t") || url.searchParams.get("t") || "";
       if (!h) return json({ ok: false, reason: "hwid" }, 401);
-      if (!(await tokenOk(env, request, h))) return json({ ok: false, reason: "token" }, 401);
-      const buf = await env.PACKS_KV.get(name, "arrayBuffer");
+      if (!(await tokenOk(env, t, h))) return json({ ok: false, reason: "token" }, 401);
+      const buf = await pkgGet(env, name);
       if (!buf) return json({ ok: false, reason: "missing" }, 404);
       return new Response(buf, {
         headers: { "content-type": "application/octet-stream", "cache-control": "private, max-age=86400" }
