@@ -110,28 +110,30 @@ final class VeeexAds: NSObject, ObservableObject {
     @Published var busy = false
     @Published var note: String?
 
-    private var ready: RewardedAd?
-    private var showing = false
     private var remaining = 0
     private var horas = 0
-    private var loading = false
     private var started = false
     private var usingTest = false
-    private var attempts = 0
+    private var fails = 0
     private var onDone: ((Int) -> Void)?
+    private var watchdog: Task<Void, Never>?
 
     func start(ads: Int, horas: Int, onDone: @escaping (Int) -> Void) {
         guard !busy else { return }
+        watchdog?.cancel()
+        watchdog = nil
         busy = true
         note = nil
-        ready = nil
-        showing = false
         remaining = max(1, ads)
         self.horas = horas
         self.onDone = onDone
-        attempts = 0
+        fails = 0
+        usingTest = false
         boot()
-        load()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            load()
+        }
     }
 
     private func boot() {
@@ -141,82 +143,89 @@ final class VeeexAds: NSObject, ObservableObject {
     }
 
     private func load() {
-        guard remaining > 0, ready == nil, !loading else { return }
-        loading = true
+        guard busy, remaining > 0 else { return }
         note = "Cargando anuncio \(remaining)…"
+        armWatchdog()
         RewardedAd.load(with: usingTest ? Self.testUnit : Self.unit, request: Request()) { [weak self] ad, _ in
             Task { @MainActor in
-                guard let self else { return }
-                self.loading = false
+                guard let self, self.busy else { return }
+                self.watchdog?.cancel()
                 guard let ad else {
-                    if self.attempts < 8 {
-                        self.attempts += 1
-                        if self.attempts >= 2 { self.usingTest = true }
-                        try? await Task.sleep(nanoseconds: 1_200_000_000)
-                        self.load()
-                    } else {
-                        self.finish(nil, "No hay anuncios ahora")
-                    }
+                    self.retry()
                     return
                 }
-                self.attempts = 0
-                self.ready = ad
-                self.presentNext()
+                self.fails = 0
+                self.show(ad)
             }
         }
     }
 
-    private func presentNext() {
-        guard remaining > 0, !showing, let ad = ready else { return }
-        guard let root = Self.root else {
-            finish(nil, "Sin ventana")
+    private func retry() {
+        guard busy else { return }
+        fails += 1
+        if fails >= 2 { usingTest = true }
+        if fails > 10 {
+            finish(nil, "No hay anuncios ahora")
             return
         }
-        ready = nil
-        showing = true
-        ad.fullScreenContentDelegate = self
-        note = "Mira el anuncio (\(remaining))"
-        ad.present(from: root) { }
+        note = "Reintentando…"
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 400_000_000)
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard self.busy else { return }
             self.load()
         }
     }
 
-    private func finish(_ horas: Int?, _ message: String) {
-        busy = false
-        loading = false
-        showing = false
-        note = message
-        ready = nil
-        let done = onDone
-        onDone = nil
-        if let horas {
-            done?(horas)
+    private func armWatchdog() {
+        watchdog?.cancel()
+        watchdog = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            guard !Task.isCancelled, self.busy else { return }
+            self.retry()
         }
     }
 
-    private static var root: UIViewController? {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
+    private func show(_ ad: RewardedAd) {
+        guard busy, let root = Self.top else {
+            retry()
+            return
+        }
+        ad.fullScreenContentDelegate = self
+        note = "Mira el anuncio (\(remaining))"
+        ad.present(from: root) { }
+    }
+
+    private static var top: UIViewController? {
+        guard let root = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
             .flatMap(\.windows)
             .first(where: \.isKeyWindow)?
-            .rootViewController
+            .rootViewController else { return nil }
+        var vc = root
+        while let next = vc.presentedViewController { vc = next }
+        return vc
+    }
+
+    private func finish(_ horas: Int?, _ message: String) {
+        watchdog?.cancel()
+        watchdog = nil
+        busy = false
+        note = message
+        let done = onDone
+        onDone = nil
+        if let horas { done?(horas) }
     }
 }
 
 extension VeeexAds: FullScreenContentDelegate {
     nonisolated func fullScreenContentDidDismiss(_ ad: FullScreenPresentingAd) {
         Task { @MainActor in
-            showing = false
             remaining -= 1
             if remaining > 0 {
-                if ready != nil {
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                    presentNext()
-                } else {
-                    load()
-                }
+                note = "Preparando el siguiente…"
+                try? await Task.sleep(nanoseconds: 900_000_000)
+                guard busy else { return }
+                load()
             } else {
                 finish(horas, "Listo")
             }
@@ -228,14 +237,7 @@ extension VeeexAds: FullScreenContentDelegate {
         didFailToPresentWithError error: Error
     ) {
         Task { @MainActor in
-            showing = false
-            ready = nil
-            if remaining > 0 {
-                try? await Task.sleep(nanoseconds: 600_000_000)
-                load()
-            } else {
-                finish(nil, "No se pudo mostrar el anuncio")
-            }
+            retry()
         }
     }
 }
@@ -786,7 +788,7 @@ enum VeeexAim: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .cuello, .cuelloAntena: return "Cuello"
         case .head, .headAntena: return "Cabeza"
-        case .drag, .dragAntena: return "Balas mágicas"
+        case .drag, .dragAntena: return "Drag"
         case .pecho, .pechoAntena: return "Pecho"
         }
     }
@@ -2038,14 +2040,15 @@ struct VeeexMenuView: View {
     private var pjNames: [String] { holosFor("holo_pj_") }
 
     private func aims(antena: Bool) -> [VeeexAim] {
-        VeeexTier.premium.aimNames
-            .filter { $0.hasSuffix("_antena") == antena && VeeexComposer.has($0) }
-            .compactMap { VeeexAim(rawValue: String($0.dropFirst(4))) }
-            .filter { $0 != .drag && $0 != .dragAntena }
+        let order: [VeeexAim] = antena
+            ? [.headAntena, .cuelloAntena, .pechoAntena, .dragAntena]
+            : [.head, .cuello, .pecho, .drag]
+        return order.filter { VeeexComposer.has($0.packageName) }
     }
 
     private func balas(antena: Bool) -> [VeeexAim] {
-        [antena ? VeeexAim.dragAntena : VeeexAim.drag].filter { VeeexComposer.has($0.packageName) }
+        _ = antena
+        return []
     }
 
     private var availableTabs: [VeeexTab] {
