@@ -110,7 +110,8 @@ final class VeeexAds: NSObject, ObservableObject {
     @Published var busy = false
     @Published var note: String?
 
-    private var ad: RewardedAd?
+    private var ready: RewardedAd?
+    private var showing = false
     private var remaining = 0
     private var horas = 0
     private var loading = false
@@ -123,6 +124,8 @@ final class VeeexAds: NSObject, ObservableObject {
         guard !busy else { return }
         busy = true
         note = nil
+        ready = nil
+        showing = false
         remaining = max(1, ads)
         self.horas = horas
         self.onDone = onDone
@@ -138,7 +141,7 @@ final class VeeexAds: NSObject, ObservableObject {
     }
 
     private func load() {
-        guard remaining > 0, !loading else { return }
+        guard remaining > 0, ready == nil, !loading else { return }
         loading = true
         note = "Cargando anuncio \(remaining)…"
         RewardedAd.load(with: usingTest ? Self.testUnit : Self.unit, request: Request()) { [weak self] ad, _ in
@@ -146,10 +149,10 @@ final class VeeexAds: NSObject, ObservableObject {
                 guard let self else { return }
                 self.loading = false
                 guard let ad else {
-                    if self.attempts < 5 {
+                    if self.attempts < 8 {
                         self.attempts += 1
                         if self.attempts >= 2 { self.usingTest = true }
-                        try? await Task.sleep(nanoseconds: 700_000_000)
+                        try? await Task.sleep(nanoseconds: 1_200_000_000)
                         self.load()
                     } else {
                         self.finish(nil, "No hay anuncios ahora")
@@ -157,27 +160,35 @@ final class VeeexAds: NSObject, ObservableObject {
                     return
                 }
                 self.attempts = 0
-                ad.fullScreenContentDelegate = self
-                self.ad = ad
-                self.present(ad)
+                self.ready = ad
+                self.presentNext()
             }
         }
     }
 
-    private func present(_ ad: RewardedAd) {
+    private func presentNext() {
+        guard remaining > 0, !showing, let ad = ready else { return }
         guard let root = Self.root else {
             finish(nil, "Sin ventana")
             return
         }
+        ready = nil
+        showing = true
+        ad.fullScreenContentDelegate = self
         note = "Mira el anuncio (\(remaining))"
         ad.present(from: root) { }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            self.load()
+        }
     }
 
     private func finish(_ horas: Int?, _ message: String) {
         busy = false
         loading = false
+        showing = false
         note = message
-        ad = nil
+        ready = nil
         let done = onDone
         onDone = nil
         if let horas {
@@ -197,10 +208,15 @@ final class VeeexAds: NSObject, ObservableObject {
 extension VeeexAds: FullScreenContentDelegate {
     nonisolated func fullScreenContentDidDismiss(_ ad: FullScreenPresentingAd) {
         Task { @MainActor in
+            showing = false
             remaining -= 1
             if remaining > 0 {
-                try? await Task.sleep(nanoseconds: 450_000_000)
-                load()
+                if ready != nil {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    presentNext()
+                } else {
+                    load()
+                }
             } else {
                 finish(horas, "Listo")
             }
@@ -212,7 +228,14 @@ extension VeeexAds: FullScreenContentDelegate {
         didFailToPresentWithError error: Error
     ) {
         Task { @MainActor in
-            finish(nil, "No se pudo mostrar el anuncio")
+            showing = false
+            ready = nil
+            if remaining > 0 {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                load()
+            } else {
+                finish(nil, "No se pudo mostrar el anuncio")
+            }
         }
     }
 }
@@ -516,10 +539,7 @@ enum VeeexTier: String, CaseIterable, Identifiable {
     var aimNames: [String] { VeeexAim.allCases.map(\.packageName) }
 
     var holoNames: [String] {
-        ["holo_armas_negro", "holo_armas_robo_rojo", "holo_armas_robo_azul",
-         "holo_armas_x_cian", "holo_armas_x_rosamorado",
-         "holo_pj_negro", "holo_pj_robo_rojo", "holo_pj_robo_azul",
-         "holo_pj_x_cian", "holo_pj_x_rosamorado"]
+        ["hologramaar1", "hologramaar2", "hologramaar3"]
     }
 }
 
@@ -805,7 +825,7 @@ enum VeeexCatalog {
     }
 
     static func isWeapon(_ packageName: String) -> Bool {
-        packageName.hasPrefix("holo_armas_")
+        packageName.hasPrefix("hologramaar")
     }
 }
 
@@ -950,6 +970,44 @@ enum VeeexRunner {
     static func restoreActive() throws {
         guard let receipt = activeReceipt() else { return }
         try restore(receipt)
+    }
+}
+
+// MARK: - Exportar
+
+enum VeeexExport {
+    static var folder: URL {
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("VEEX Export", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static var available: [String] {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: VeeexPackages.folder.path)) ?? []
+        return files
+            .filter { $0.hasSuffix(".3106") }
+            .map { String($0.dropLast(5)) }
+            .sorted()
+    }
+
+    @discardableResult
+    static func export(_ name: String) throws -> Int {
+        let data = try Data(contentsOf: VeeexPackages.fileURL(name))
+        let unlocked = try PatchPackageCodec.decode(data, password: VeeexComposer.packagePassword)
+        let decoded = try PatchPackageCodec.decode(data, contentKey: unlocked.contentKey)
+
+        let target = folder.appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+
+        var count = 0
+        for rule in decoded.project.rules {
+            let url = target.appendingPathComponent(rule.replacementFilename)
+            try rule.replacementData.write(to: url, options: .atomic)
+            count += 1
+        }
+        return count
     }
 }
 
@@ -1976,7 +2034,7 @@ struct VeeexMenuView: View {
         VeeexTier.premium.holoNames.filter { $0.hasPrefix(prefix) && VeeexComposer.has($0) }
     }
 
-    private var armasNames: [String] { holosFor("holo_armas_") }
+    private var armasNames: [String] { holosFor("hologramaar") }
     private var pjNames: [String] { holosFor("holo_pj_") }
 
     private func aims(antena: Bool) -> [VeeexAim] {
@@ -2593,6 +2651,98 @@ struct VeeexMenuView: View {
     }
 }
 
+// MARK: - Exportar
+
+struct VeeexExportView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var items: [String] = []
+    @State private var message: String?
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Saca los archivos de cada parche con su nombre original.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(VeeexLight.suave)
+
+                    Text("Se guardan en Archivos → En mi iPhone → VEEX → VEEX Export.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(VeeexLight.tenue)
+
+                    if let message {
+                        Text(message)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(VeeexLight.tinta)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(VeeexLight.caja)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    if items.isEmpty {
+                        Text("No hay parches descargados.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(VeeexLight.suave)
+                            .padding(.top, 8)
+                    } else {
+                        ForEach(items, id: \.self) { name in
+                            Button {
+                                export(name)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(VeeexLight.tinta)
+                                    Text(name)
+                                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                        .foregroundStyle(VeeexLight.tinta)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 13)
+                                .background(VeeexLight.caja)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(busy)
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(Color.white.ignoresSafeArea())
+            .navigationTitle("EXPORTAR")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cerrar") { dismiss() }
+                        .font(.footnote)
+                        .foregroundStyle(VeeexLight.tinta)
+                }
+            }
+            .toolbarBackground(Color.white, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .onAppear { items = VeeexExport.available }
+        }
+        .preferredColorScheme(.light)
+    }
+
+    private func export(_ name: String) {
+        busy = true
+        message = nil
+        do {
+            let count = try VeeexExport.export(name)
+            message = "\(name): \(count) archivo(s) en VEEX Export."
+        } catch {
+            message = "Falló \(name): \(error.localizedDescription)"
+        }
+        busy = false
+    }
+}
+
 // MARK: - Ajustes
 
 struct VeeexSettingsView: View {
@@ -2603,6 +2753,7 @@ struct VeeexSettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var paused = false
+    @State private var showExport = false
 
     var body: some View {
         NavigationStack {
@@ -2651,6 +2802,29 @@ struct VeeexSettingsView: View {
                     }
 
                     Button {
+                        showExport = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 12))
+                            Text("EXPORTAR ARCHIVOS")
+                                .font(.system(size: 11, weight: .black))
+                                .tracking(1.2)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 13)
+                        .background(VeeexLight.caja)
+                        .foregroundStyle(VeeexLight.tinta)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(VeeexLight.tinta.opacity(0.25), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
                         onSignOut()
                     } label: {
                         Text("CERRAR SESIÓN")
@@ -2691,6 +2865,7 @@ struct VeeexSettingsView: View {
             }
             .toolbarBackground(Color.white, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
+            .sheet(isPresented: $showExport) { VeeexExportView() }
         }
         .preferredColorScheme(.light)
         .task {
