@@ -461,65 +461,56 @@ enum VeeexGate {
     }
 }
 
+// MARK: - Paquetes en memoria
+
 enum VeeexPackages {
-    private static let folderName = "VEEXPackages"
-
-    static var folder: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent(folderName, isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
-    static func fileURL(_ name: String) -> URL {
-        folder.appendingPathComponent(name + ".3106")
-    }
-
-    static func has(_ name: String) -> Bool {
-        FileManager.default.fileExists(atPath: fileURL(name).path)
-    }
-
-    static func clear() {
-        try? FileManager.default.removeItem(at: folder)
-    }
-
-    static func sync(tier: VeeexTier) async throws {
+    static func fetch(_ name: String) async throws -> Data {
         guard let token = VeeexGate.token, !token.isEmpty else { throw VeeexNetError.session }
 
-        let wanted = tier.aimNames + tier.holoNames
-        let existing = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        for file in existing where file.hasSuffix(".3106") {
-            let name = String(file.dropLast(5))
-            if !wanted.contains(name) {
-                try? FileManager.default.removeItem(at: fileURL(name))
-            }
+        var comps = URLComponents(string: "\(VeeexGate.base)/pkg/\(name).3106")!
+        comps.queryItems = [
+            URLQueryItem(name: "t", value: token),
+            URLQueryItem(name: "h", value: VeeexHWID.value)
+        ]
+        guard let url = comps.url else { throw VeeexNetError.download(name) }
+
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard let http = response as? HTTPURLResponse else {
+            throw VeeexNetError.download(name)
         }
-
-        for name in wanted {
-            if has(name) { continue }
-
-            var comps = URLComponents(string: "\(VeeexGate.base)/pkg/\(name).3106")!
-            comps.queryItems = [
-                URLQueryItem(name: "t", value: token),
-                URLQueryItem(name: "h", value: VeeexHWID.value)
-            ]
-            guard let url = comps.url else { throw VeeexNetError.download("\(name) url") }
-
-            let (data, response) = try await URLSession.shared.data(from: url)
-            guard let http = response as? HTTPURLResponse else {
-                throw VeeexNetError.download("\(name) sin respuesta")
-            }
-            if http.statusCode == 404 { continue }
-            if http.statusCode == 401 || http.statusCode == 403 {
-                let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-                let reason = (body?["reason"] as? String) ?? "?"
-                throw VeeexNetError.download("\(name) \(http.statusCode) \(reason)")
-            }
-            guard http.statusCode == 200, !data.isEmpty else {
-                throw VeeexNetError.download("\(name) \(http.statusCode)")
-            }
-            try data.write(to: fileURL(name), options: .atomic)
+        if http.statusCode == 401 || http.statusCode == 403 { throw VeeexNetError.session }
+        if http.statusCode == 404 { throw VeeexNetError.download("\(name) no está") }
+        guard http.statusCode == 200, !data.isEmpty else {
+            throw VeeexNetError.download("\(name) \(http.statusCode)")
         }
+        return data
+    }
+}
+
+@MainActor
+enum VeeexCatalogStore {
+    private(set) static var names: Set<String> = []
+    private(set) static var loaded = false
+
+    static func has(_ name: String) -> Bool { names.contains(name) }
+
+    static func load() async throws {
+        guard let url = URL(string: VeeexGate.base + "/catalog?t=\(Int(Date().timeIntervalSince1970))") else {
+            return
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            throw VeeexNetError.download("catálogo \(code)")
+        }
+        let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let packs = (body["packs"] as? [String]) ?? []
+        names = Set(packs.map { $0.replacingOccurrences(of: ".3106", with: "") })
+        loaded = true
     }
 }
 
@@ -976,7 +967,7 @@ enum VeeexError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingPackage(let name):
-            return "Falta el parche \(name) en el teléfono."
+            return "Falta el parche \(name)."
         case .nothingSelected:
             return "Selecciona al menos una opción."
         }
@@ -988,7 +979,6 @@ enum VeeexError: LocalizedError {
 enum VeeexComposer {
     static var packagePassword: String { VeeexSecret.value ?? "9" }
     static let projectID = UUID(uuidString: "5A9C41E7-2D63-4F10-9B84-7C1E2A3D4F60")!
-    private static var prewarmed = false
 
     static var allPackageNames: [String] {
         var seen = Set<String>()
@@ -1001,33 +991,12 @@ enum VeeexComposer {
         return names
     }
 
-    static func has(_ name: String) -> Bool {
-        VeeexPackages.has(name)
-    }
-
-    static func packageURL(_ name: String) throws -> URL {
-        let url = VeeexPackages.fileURL(name)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw VeeexError.missingPackage(name)
-        }
-        return url
-    }
-
-    static func prewarm() {
-        guard !prewarmed else { return }
-        prewarmed = true
-        for name in allPackageNames {
-            guard let url = try? packageURL(name),
-                  let data = try? Data(contentsOf: url),
-                  let summary = try? PatchPackageCodec.inspect(data) else { continue }
-            if let cached = try? PatchKeyStore.load(for: summary), cached != nil { continue }
-            guard let unlocked = try? PatchPackageCodec.decode(data, password: packagePassword)
-            else { continue }
-            try? PatchKeyStore.store(unlocked.contentKey, for: summary)
-        }
-    }
-
-    static func build(aim: VeeexAim?, holos: Set<String>, game: VeeexGame) throws -> PatchProject {
+    static func build(
+        aim: VeeexAim?,
+        holos: Set<String>,
+        game: VeeexGame,
+        blobs: [String: Data]
+    ) throws -> PatchProject {
         var names: [String] = []
         if let aim { names.append(aim.packageName) }
         names.append(contentsOf: allPackageNames.filter { holos.contains($0) })
@@ -1038,7 +1007,7 @@ enum VeeexComposer {
         var seenTargets = Set<String>()
 
         for name in names {
-            let data = try Data(contentsOf: try packageURL(name))
+            guard let data = blobs[name] else { throw VeeexError.missingPackage(name) }
             let summary = try PatchPackageCodec.inspect(data)
 
             let contentKey: Data
@@ -1100,10 +1069,15 @@ enum VeeexRunner {
         }
     }
 
-    static func apply(aim: VeeexAim?, holos: Set<String>, game: VeeexGame) throws {
+    static func apply(
+        aim: VeeexAim?,
+        holos: Set<String>,
+        game: VeeexGame,
+        blobs: [String: Data]
+    ) throws {
         guard VeeexGate.valid else { throw VeeexNetError.session }
         if let receipt = activeReceipt() { try restore(receipt) }
-        let project = try VeeexComposer.build(aim: aim, holos: holos, game: game)
+        let project = try VeeexComposer.build(aim: aim, holos: holos, game: game, blobs: blobs)
         _ = try DevicePatchService.apply(project: project)
     }
 
@@ -1113,55 +1087,17 @@ enum VeeexRunner {
     }
 }
 
-// MARK: - Desempaquetar
-
-enum VeeexExport {
-    static var folder: URL {
-        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("VEEX Export", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
-    static var available: [String] {
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: VeeexPackages.folder.path)) ?? []
-        return files
-            .filter { $0.hasSuffix(".3106") }
-            .map { String($0.dropLast(5)) }
-            .sorted()
-    }
-
-    @discardableResult
-    static func export(_ name: String) throws -> Int {
-        let data = try Data(contentsOf: VeeexPackages.fileURL(name))
-        let unlocked = try PatchPackageCodec.decode(data, password: VeeexComposer.packagePassword)
-        let decoded = try PatchPackageCodec.decode(data, contentKey: unlocked.contentKey)
-
-        let target = folder.appendingPathComponent(name, isDirectory: true)
-        try? FileManager.default.removeItem(at: target)
-        try! FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-
-        var count = 0
-        for rule in decoded.project.rules {
-            let url = target.appendingPathComponent(rule.replacementFilename)
-            try rule.replacementData.write(to: url, options: .atomic)
-            count += 1
-        }
-        return count
-    }
-}
-
 // MARK: - Reporte
 
 enum VeeexReport {
-    static func text(lastError: String?) -> String {
+    static func text(lastError: String?, paquetes: Int) -> String {
         var lines: [String] = []
         lines.append("VEEX \(VeeexVersion.marketing) (app \(VeeexAuth.appVersion))")
         lines.append("iOS \(AppInfo.osVersion) (\(AppInfo.osBuild)) · \(AppInfo.machineName)")
         lines.append("motor: \(SandboxAccess.backend.displayName)")
         lines.append("app group: \(SandboxAccess.hasAppGroup ? "sí" : "no")")
         lines.append("soporte: \(VeeexSupport.isSupported ? "sí" : "no")")
-        lines.append("paquetes: \(VeeexExport.available.count)")
+        lines.append("paquetes: \(paquetes)")
         lines.append("activo: \(VeeexRunner.activeReceipt() != nil ? "sí" : "no")")
         if let lastError, !lastError.isEmpty {
             lines.append("error: \(lastError)")
@@ -1640,53 +1576,80 @@ struct VeeexOutdatedView: View {
     }
 }
 
-// MARK: - Onboarding
+// MARK: - Manual
 
-struct VeeexOnboardingView: View {
+struct VeeexManualView: View {
     @Environment(\.dismiss) private var dismiss
 
-    private let pasos: [(String, String, String)] = [
-        ("1", "Cierra el juego", "Free Fire tiene que estar cerrado antes de tocar cualquier parche. Si está abierto, el archivo se escribe a medias."),
-        ("2", "Elige un aim o un holograma", "Solo uno de cada grupo. Si eliges otro, el anterior se quita solo."),
-        ("3", "Abre el juego y usa el 40%", "Con el parche puesto, abre el juego y juega con la sensibilidad al 40%. Ahí es donde se siente.")
+    private let hologramas: [(String, String)] = [
+        ("Cierra el juego por completo", "Desde el multitarea, no nomás lo mandes a segundo plano."),
+        ("Activa el holograma que quieras", "Este paso no necesita el 40%, pero sí el juego cerrado."),
+        ("Abre el juego y llega al lobby", "Espera a ver el arma con el holograma puesto."),
+        ("Si se ve, sal sin cerrar la pestaña", "No cierres la app, solo sal del juego."),
+        ("Desactiva el holograma", "Ya con eso puedes jugar normal.")
+    ]
+
+    private let aimbot: [(String, String)] = [
+        ("Abre el juego y espera la barra amarilla", "Deja que cargue hasta el 40%."),
+        ("Sal sin cerrar la pestaña", "Otra vez, sin cerrar la app."),
+        ("Activa el aimbot que quieras", "Solo uno de la lista."),
+        ("Vuelve al juego", "Al entrar al lobby, sal de nuevo sin cerrar la pestaña."),
+        ("Desactiva y juega", "Ya puedes jugar normalmente.")
     ]
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("CÓMO SE USA")
-                        .font(.system(size: 20, weight: .black))
-                        .tracking(2)
-                        .foregroundStyle(VeeexLight.tinta)
-
-                    Capsule()
-                        .fill(VeeexLight.rojo)
-                        .frame(width: 34, height: 3)
-
-                    ForEach(pasos, id: \.0) { paso in
-                        HStack(alignment: .top, spacing: 12) {
-                            Text(paso.0)
-                                .font(.system(size: 13, weight: .black, design: .monospaced))
-                                .foregroundStyle(.white)
-                                .frame(width: 26, height: 26)
-                                .background(VeeexLight.rojo)
-                                .clipShape(Circle())
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(paso.1)
-                                    .font(.system(size: 14, weight: .black))
-                                    .foregroundStyle(VeeexLight.tinta)
-                                Text(paso.2)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(VeeexLight.suave)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(13)
-                        .background(VeeexLight.caja)
-                        .clipShape(RoundedRectangle(cornerRadius: 13))
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("MANUAL")
+                            .font(.system(size: 24, weight: .black))
+                            .tracking(3)
+                            .foregroundStyle(VeeexLight.tinta)
+                        Capsule()
+                            .fill(VeeexLight.rojo)
+                            .frame(width: 40, height: 3)
+                        Text("Léelo una vez. Es corto y es igual cada vez que vayas a jugar.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(VeeexLight.suave)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+
+                    bloque(
+                        titulo: "HOLOGRAMAS",
+                        nota: "Si vas a usar holograma y aimbot, el holograma va primero.",
+                        pasos: hologramas
+                    )
+
+                    bloque(
+                        titulo: "AIMBOT 40%",
+                        nota: "Se repite cada vez que entres a jugar.",
+                        pasos: aimbot
+                    )
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 7) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(VeeexLight.rojo)
+                            Text("IMPORTANTE")
+                                .font(.system(size: 11, weight: .black))
+                                .tracking(1.6)
+                                .foregroundStyle(VeeexLight.rojo)
+                        }
+                        Text("Si el parche se activa con el juego abierto, o en otro orden, puede no aplicarse o aplicar a medias. No nos hacemos responsables de ningún tipo de baneo.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(VeeexLight.tinta)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(VeeexLight.rojoSuave)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(VeeexLight.rojo.opacity(0.45), lineWidth: 1)
+                    )
 
                     Button {
                         dismiss()
@@ -1701,10 +1664,9 @@ struct VeeexOnboardingView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                     .buttonStyle(.plain)
-                    .padding(.top, 4)
 
                     VeeexCopyright()
-                        .padding(.top, 8)
+                        .padding(.top, 4)
                 }
                 .padding(20)
             }
@@ -1719,6 +1681,57 @@ struct VeeexOnboardingView: View {
             }
         }
         .preferredColorScheme(.light)
+    }
+
+    private func bloque(titulo: String, nota: String, pasos: [(String, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 7) {
+                Capsule()
+                    .fill(VeeexLight.rojo)
+                    .frame(width: 14, height: 4)
+                Text(titulo)
+                    .font(.system(size: 13, weight: .black))
+                    .tracking(1.8)
+                    .foregroundStyle(VeeexLight.tinta)
+                Spacer()
+            }
+
+            Text(nota)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(VeeexLight.suave)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(spacing: 10) {
+                ForEach(Array(pasos.enumerated()), id: \.offset) { index, paso in
+                    HStack(alignment: .top, spacing: 11) {
+                        Text("\(index + 1)")
+                            .font(.system(size: 12, weight: .black, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .frame(width: 24, height: 24)
+                            .background(VeeexLight.rojo)
+                            .clipShape(Circle())
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(paso.0)
+                                .font(.system(size: 13, weight: .black))
+                                .foregroundStyle(VeeexLight.tinta)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(paso.1)
+                                .font(.system(size: 10))
+                                .foregroundStyle(VeeexLight.suave)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(VeeexLight.hueso)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(VeeexLight.linea, lineWidth: 1)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1854,7 +1867,6 @@ struct VeeexRootView: View {
 
     private func signOut() {
         delete()
-        VeeexPackages.clear()
         VeeexSecret.clear()
         game = nil
         showKeyScreen = true
@@ -2303,7 +2315,7 @@ enum VeeexStage: Int, CaseIterable {
 
     var text: String {
         switch self {
-        case .leyendo: return "Leyendo paquete"
+        case .leyendo: return "Bajando paquete"
         case .restaurando: return "Restaurando anterior"
         case .copiando: return "Copiando archivos"
         }
@@ -2329,7 +2341,7 @@ struct VeeexMenuView: View {
     @State private var applied = false
     @State private var showDone = false
     @State private var showSettings = false
-    @State private var showOnboarding = false
+    @State private var showManual = false
     @State private var syncTask: Task<Void, Never>?
 
     @State private var conflict: String?
@@ -2340,6 +2352,7 @@ struct VeeexMenuView: View {
     @State private var loading = true
     @State private var loadError: String?
     @State private var stage: VeeexStage?
+    @State private var blobs: [String: Data] = [:]
 
     private var aim: VeeexAim? { VeeexAim(rawValue: aimRaw) }
 
@@ -2352,8 +2365,10 @@ struct VeeexMenuView: View {
     private var weaponActive: String? { holos.first(where: VeeexCatalog.isWeapon) }
     private var pjActive: String? { holos.first(where: { !VeeexCatalog.isWeapon($0) }) }
 
+    private func exists(_ name: String) -> Bool { VeeexCatalogStore.has(name) }
+
     private func holosFor(_ prefix: String) -> [String] {
-        VeeexTier.premium.holoNames.filter { $0.hasPrefix(prefix) && VeeexComposer.has($0) }
+        VeeexTier.premium.holoNames.filter { $0.hasPrefix(prefix) && exists($0) }
     }
 
     private var armasNames: [String] { holosFor(VeeexCatalog.weaponPrefix) }
@@ -2383,9 +2398,9 @@ struct VeeexMenuView: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { dock }
             .onAppear {
-                Task { await loadPackages() }
+                Task { await loadCatalog() }
                 if !onboarded {
-                    showOnboarding = true
+                    showManual = true
                     onboarded = true
                 }
             }
@@ -2444,7 +2459,7 @@ struct VeeexMenuView: View {
                     onSignOut()
                 })
             }
-            .sheet(isPresented: $showOnboarding) { VeeexOnboardingView() }
+            .sheet(isPresented: $showManual) { VeeexManualView() }
         }
         .preferredColorScheme(.light)
     }
@@ -2508,12 +2523,12 @@ struct VeeexMenuView: View {
                 )
 
                 Button {
-                    showOnboarding = true
+                    showManual = true
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "questionmark.circle")
+                        Image(systemName: "book")
                             .font(.system(size: 10))
-                        Text("CÓMO SE USA")
+                        Text("VER MANUAL")
                             .font(.system(size: 9, weight: .black))
                             .tracking(1.2)
                     }
@@ -2534,7 +2549,9 @@ struct VeeexMenuView: View {
 
     private func hubCard(_ item: VeeexTab) -> some View {
         let activos = item == .armas ? armasNames.count : (item == .personaje ? pjNames.count : 0)
-        let elegido = item == .armas ? weaponActive != nil : (item == .personaje ? pjActive != nil : (aim?.hasAntenna == (item == .antena)))
+        let elegido = item == .armas
+            ? weaponActive != nil
+            : (item == .personaje ? pjActive != nil : (aim?.hasAntenna == (item == .antena)))
 
         return Button {
             withAnimation(.easeOut(duration: 0.18)) { screen = item }
@@ -2670,7 +2687,7 @@ struct VeeexMenuView: View {
                         number: number,
                         asset: VeeexCatalog.asset(weapon: weapon, number),
                         active: holos.contains(name),
-                        missing: !VeeexComposer.has(name)
+                        missing: !exists(name)
                     ) {
                         requestHolo(name, weapon: weapon)
                     }
@@ -2703,7 +2720,7 @@ struct VeeexMenuView: View {
 
     private func aimRow(_ option: VeeexAim, number: Int) -> some View {
         let active = aim == option
-        let missing = !VeeexComposer.has(option.packageName)
+        let missing = !exists(option.packageName)
         return Button {
             requestAim(option)
         } label: {
@@ -2939,7 +2956,7 @@ struct VeeexMenuView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 Button {
-                    Task { await loadPackages() }
+                    Task { await loadCatalog() }
                 } label: {
                     Text("REINTENTAR")
                         .font(.system(size: 11, weight: .black))
@@ -2974,32 +2991,16 @@ struct VeeexMenuView: View {
         )
     }
 
-    private func loadPackages() async {
+    private func loadCatalog() async {
         loading = true
         loadError = nil
-
         do {
-            do {
-                try await VeeexPackages.sync(tier: .premium)
-            } catch VeeexNetError.session {
-                let reply = await VeeexGate.open(key: storedKey, tier: .premium)
-                guard reply.ok else {
-                    loadError = "Sesión: " + reply.message
-                    loading = false
-                    applied = VeeexRunner.activeReceipt() != nil
-                    return
-                }
-                try await VeeexPackages.sync(tier: .premium)
-            }
+            try await VeeexCatalogStore.load()
         } catch {
             loadError = error.localizedDescription
         }
-
         loading = false
         applied = VeeexRunner.activeReceipt() != nil
-        if loadError == nil {
-            Task.detached(priority: .utility) { VeeexComposer.prewarm() }
-        }
     }
 
     // MARK: Selección
@@ -3094,7 +3095,7 @@ struct VeeexMenuView: View {
         if !VeeexGate.valid {
             let reply = await VeeexGate.open(key: storedKey, tier: .premium)
             if !reply.ok, reply.message != "Sin conexión" {
-                VeeexPackages.clear()
+                blobs = [:]
                 applied = false
                 errorText = reply.message
                 syncing = false
@@ -3102,17 +3103,25 @@ struct VeeexMenuView: View {
             }
         }
 
-        stage = .leyendo
-        try? await Task.sleep(nanoseconds: 120_000_000)
+        var needed: [String] = []
+        if let aim { needed.append(aim.packageName) }
+        needed.append(contentsOf: holos.sorted())
+        blobs = blobs.filter { needed.contains($0.key) }
 
         do {
+            stage = .leyendo
+            for name in needed where blobs[name] == nil {
+                blobs[name] = try await VeeexPackages.fetch(name)
+            }
+
+            stage = .restaurando
             if hasSelection {
                 let a = aim
                 let h = holos
                 let g = game
-                stage = .restaurando
+                let snapshot = blobs
                 try await Task.detached(priority: .userInitiated) {
-                    try VeeexRunner.apply(aim: a, holos: h, game: g)
+                    try VeeexRunner.apply(aim: a, holos: h, game: g, blobs: snapshot)
                 }.value
                 stage = .copiando
                 try? await Task.sleep(nanoseconds: 260_000_000)
@@ -3121,7 +3130,6 @@ struct VeeexMenuView: View {
                 VeeexSound.play(removing ? "voz_desactivado" : "voz_activado", fallback: false)
                 flashDone()
             } else {
-                stage = .restaurando
                 try await Task.detached(priority: .userInitiated) {
                     try VeeexRunner.restoreActive()
                 }.value
@@ -3153,98 +3161,6 @@ struct VeeexMenuView: View {
     }
 }
 
-// MARK: - Desempaquetar
-
-struct VeeexExportView: View {
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var items: [String] = []
-    @State private var message: String?
-    @State private var busy = false
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Suelta los archivos de cada parche dentro de la app, con su nombre original.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(VeeexLight.suave)
-
-                    Text("Quedan en la carpeta privada, por eso no se ven en Archivos ni en Filza.")
-                        .font(.system(size: 10))
-                        .foregroundStyle(VeeexLight.tenue)
-
-                    if let message {
-                        Text(message)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(VeeexLight.tinta)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(VeeexLight.caja)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }
-
-                    if items.isEmpty {
-                        Text("No hay parches descargados.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(VeeexLight.suave)
-                            .padding(.top, 8)
-                    } else {
-                        ForEach(items, id: \.self) { name in
-                            Button {
-                                export(name)
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "shippingbox")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(VeeexLight.rojo)
-                                    Text(name)
-                                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                                        .foregroundStyle(VeeexLight.tinta)
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 13)
-                                .background(VeeexLight.caja)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(busy)
-                        }
-                    }
-                }
-                .padding(20)
-            }
-            .background(Color.white.ignoresSafeArea())
-            .navigationTitle("DESEMPAQUETAR")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Cerrar") { dismiss() }
-                        .font(.footnote)
-                        .foregroundStyle(VeeexLight.tinta)
-                }
-            }
-            .toolbarBackground(Color.white, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .onAppear { items = VeeexExport.available }
-        }
-        .preferredColorScheme(.light)
-    }
-
-    private func export(_ name: String) {
-        busy = true
-        message = nil
-        do {
-            let count = try VeeexExport.export(name)
-            message = "\(name): \(count) archivo(s) sueltos."
-        } catch {
-            message = "Falló \(name): \(error.localizedDescription)"
-        }
-        busy = false
-    }
-}
-
 // MARK: - Ajustes
 
 struct VeeexSettingsView: View {
@@ -3255,7 +3171,7 @@ struct VeeexSettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var paused = false
-    @State private var showExport = false
+    @State private var showManual = false
     @State private var showLogs = false
     @State private var copiedKey = false
     @State private var copiedReport = false
@@ -3324,7 +3240,10 @@ struct VeeexSettingsView: View {
                     }
 
                     Button {
-                        UIPasteboard.general.string = VeeexReport.text(lastError: nil)
+                        UIPasteboard.general.string = VeeexReport.text(
+                            lastError: nil,
+                            paquetes: VeeexCatalogStore.names.count
+                        )
                         UINotificationFeedbackGenerator().notificationOccurred(.success)
                         copiedReport = true
                         Task { @MainActor in
@@ -3367,6 +3286,31 @@ struct VeeexSettingsView: View {
                     }
 
                     Button {
+                        showManual = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "book")
+                                .font(.system(size: 12))
+                            Text("VER MANUAL")
+                                .font(.system(size: 11, weight: .black))
+                                .tracking(1.2)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 13)
+                        .background(VeeexLight.caja)
+                        .foregroundStyle(VeeexLight.tinta)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(VeeexLight.tinta.opacity(0.25), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
                         showLogs = true
                     } label: {
                         HStack(spacing: 8) {
@@ -3387,29 +3331,6 @@ struct VeeexSettingsView: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .stroke(VeeexLight.tinta.opacity(0.25), lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        showExport = true
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "shippingbox")
-                                .font(.system(size: 12))
-                            Text("DESEMPAQUETAR")
-                                .font(.system(size: 11, weight: .black))
-                                .tracking(1.2)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 13)
-                        .background(VeeexLight.rojoSuave)
-                        .foregroundStyle(VeeexLight.tinta)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(VeeexLight.rojo.opacity(0.45), lineWidth: 1)
                         )
                     }
                     .buttonStyle(.plain)
@@ -3458,7 +3379,7 @@ struct VeeexSettingsView: View {
             }
             .toolbarBackground(Color.white, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .sheet(isPresented: $showExport) { VeeexExportView() }
+            .sheet(isPresented: $showManual) { VeeexManualView() }
             .sheet(isPresented: $showLogs) { LogView() }
         }
         .preferredColorScheme(.light)
