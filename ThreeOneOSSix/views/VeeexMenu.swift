@@ -1564,8 +1564,6 @@ struct VeeexRootView: View {
     @State private var game: VeeexGame?
     @Environment(\.scenePhase) private var scenePhase
 
-    private var isAdmin: Bool { VeeexKey.isMaster(storedKey) }
-
     private var appVersionNumber: Int {
         Int(VeeexAuth.appVersion) ?? 0
     }
@@ -1581,12 +1579,12 @@ struct VeeexRootView: View {
                     .transition(.opacity)
             } else if !VeeexSupport.isSupported {
                 VeeexUnsupportedView()
-            } else if let maintenance, !isAdmin {
+            } else if let maintenance {
                 VeeexMaintenanceView(
                     message: maintenance,
                     onRetry: { Task { await checkState() } }
                 )
-            } else if outdated && !isAdmin {
+            } else if outdated {
                 VeeexOutdatedView(onRetry: { Task { await checkState() } })
             } else if showKeyScreen || !unlocked {
                 VeeexKeyView(
@@ -1651,11 +1649,6 @@ struct VeeexRootView: View {
 
     private func revalidate() async {
         guard !storedKey.isEmpty else { return }
-
-        if VeeexKey.isMaster(storedKey) {
-            _ = await VeeexGate.open(key: storedKey, tier: .premium)
-            return
-        }
 
         let outcome = await VeeexAuth.check(storedKey)
         if outcome.ok {
@@ -1737,7 +1730,7 @@ struct VeeexKeyView: View {
                     )
                     .padding(.top, 30)
 
-                VStack(spacing: 6) {
+                VStack(spacing: 7) {
                     Text("KEY")
                         .font(.system(size: 26, weight: .black))
                         .tracking(4)
@@ -1745,6 +1738,10 @@ struct VeeexKeyView: View {
                     Capsule()
                         .fill(rojo)
                         .frame(width: 34, height: 3)
+                    Text("VEEX PREMIUM")
+                        .font(.system(size: 11, weight: .black))
+                        .tracking(3)
+                        .foregroundStyle(rojo)
                 }
 
                 VeeexSupportBadge(
@@ -1785,11 +1782,11 @@ struct VeeexKeyView: View {
     private var savedPanel: some View {
         VStack(spacing: 12) {
             HStack(spacing: 10) {
-                Image(systemName: VeeexKey.isMaster(storedKey) ? "crown.fill" : "person.fill")
+                Image(systemName: "person.fill")
                     .font(.system(size: 14))
                     .foregroundStyle(rojo)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(VeeexKey.isMaster(storedKey) ? "MASTER" : storedKey)
+                    Text(storedKey)
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(tinta)
                         .lineLimit(1)
@@ -1803,10 +1800,10 @@ struct VeeexKeyView: View {
             }
 
             HStack(spacing: 6) {
-                Text(VeeexKey.isMaster(storedKey) ? "Permanente" : (storedActive ? "Vence en" : "Vencida"))
+                Text(expiry <= 0 ? "Permanente" : (storedActive ? "Vence en" : "Vencida"))
                     .font(.system(size: 10))
                     .foregroundStyle(suave)
-                if !VeeexKey.isMaster(storedKey) {
+                if expiry > 0 {
                     VeeexCountdown(expiry: expiry, tint: tinta)
                 }
                 Spacer()
@@ -1939,18 +1936,16 @@ struct VeeexKeyView: View {
         error = nil
         Task {
             var stamp: Double = 0
-            if !VeeexKey.isMaster(value) {
-                let outcome = await VeeexAuth.check(value)
-                guard outcome.ok else {
-                    await MainActor.run {
-                        busy = false
-                        error = outcome.message
-                        UINotificationFeedbackGenerator().notificationOccurred(.error)
-                    }
-                    return
+            let outcome = await VeeexAuth.check(value)
+            guard outcome.ok else {
+                await MainActor.run {
+                    busy = false
+                    error = outcome.message
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
                 }
-                stamp = outcome.expiresAt ?? 0
+                return
             }
+            stamp = outcome.expiresAt ?? 0
 
             let reply = await VeeexGate.open(key: value, tier: .premium)
             await MainActor.run {
@@ -1980,6 +1975,10 @@ struct VeeexGamePickerView: View {
                         .font(.footnote)
                         .foregroundStyle(VeeexLight.suave)
                     Spacer()
+                    Text("VEEX PREMIUM")
+                        .font(.system(size: 9, weight: .black))
+                        .tracking(2.4)
+                        .foregroundStyle(VeeexLight.rojo)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -2172,8 +2171,7 @@ struct VeeexMenuView: View {
     private var availableTabs: [VeeexTab] {
         VeeexTab.allCases.filter { item in
             switch item {
-            case .armas: return !armasNames.isEmpty
-            case .personaje: return !pjNames.isEmpty
+            case .armas, .personaje: return true
             case .aim: return !aims(antena: false).isEmpty
             case .antena: return !aims(antena: true).isEmpty
             case .balas: return !balas(antena: false).isEmpty
@@ -2216,29 +2214,33 @@ struct VeeexMenuView: View {
                         VeeexSection(title: tab.title, subtitle: tab.subtitle) {
                             switch tab {
                             case .armas:
-                                ForEach(armasNames, id: \.self) { name in
-                                    holoRow(name, holoTitle(name), weapon: true)
+                                if armasNames.isEmpty { emptyRow } else {
+                                    ForEach(armasNames, id: \.self) { name in
+                                        holoRow(name, holoTitle(name), weapon: true)
+                                    }
                                 }
                             case .personaje:
-                                ForEach(pjNames, id: \.self) { name in
-                                    holoRow(name, holoTitle(name), weapon: false)
+                                if pjNames.isEmpty { emptyRow } else {
+                                    ForEach(pjNames, id: \.self) { name in
+                                        holoRow(name, holoTitle(name), weapon: false)
+                                    }
                                 }
                             case .aim:
-                                ForEach(aims(antena: false)) { option in
-                                    aimRow(option)
+                                if aims(antena: false).isEmpty { emptyRow } else {
+                                    ForEach(aims(antena: false)) { option in
+                                        aimRow(option)
+                                    }
                                 }
                             case .antena:
-                                ForEach(aims(antena: true)) { option in
-                                    aimRow(option)
+                                if aims(antena: true).isEmpty { emptyRow } else {
+                                    ForEach(aims(antena: true)) { option in
+                                        aimRow(option)
+                                    }
                                 }
                             case .balas:
-                                ForEach(balas(antena: false)) { option in
-                                    aimRow(option)
-                                }
+                                emptyRow
                             case .balasAntena:
-                                ForEach(balas(antena: true)) { option in
-                                    aimRow(option)
-                                }
+                                emptyRow
                             }
                         }
 
@@ -2333,11 +2335,25 @@ struct VeeexMenuView: View {
         .preferredColorScheme(.light)
     }
 
-    private func holoTitle(_ name: String) -> String {
-        if let number = Int(name.replacingOccurrences(of: VeeexCatalog.weaponPrefix, with: "")
-            .replacingOccurrences(of: VeeexCatalog.pjPrefix, with: "")) {
-            return "Holograma \(number)"
+    private var emptyRow: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "hourglass")
+                .font(.system(size: 12))
+                .foregroundStyle(VeeexLight.tenue)
+            Text("Sin parches por ahora. Los botones quedan listos.")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(VeeexLight.suave)
+            Spacer()
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+    }
+
+    private func holoTitle(_ name: String) -> String {
+        let digits = name
+            .replacingOccurrences(of: VeeexCatalog.weaponPrefix, with: "")
+            .replacingOccurrences(of: VeeexCatalog.pjPrefix, with: "")
+        if let number = Int(digits) { return "Holograma \(number)" }
         return name
     }
 
@@ -2493,6 +2509,11 @@ struct VeeexMenuView: View {
                 .fill(VeeexLight.rojo)
                 .frame(width: 40, height: 3)
 
+            Text("VEEX PREMIUM")
+                .font(.system(size: 12, weight: .black))
+                .tracking(3.4)
+                .foregroundStyle(VeeexLight.rojo)
+
             Text("USAR MÉTODO 40%")
                 .font(.system(size: 9, weight: .bold))
                 .tracking(2.0)
@@ -2509,15 +2530,15 @@ struct VeeexMenuView: View {
 
     private var profileCard: some View {
         HStack(spacing: 10) {
-            Image(systemName: VeeexKey.isMaster(storedKey) ? "crown.fill" : "person.fill")
+            Image(systemName: "person.fill")
                 .font(.system(size: 12))
                 .foregroundStyle(VeeexLight.rojo)
-            Text(VeeexKey.isMaster(storedKey) ? "MASTER" : storedKey)
+            Text(storedKey)
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .foregroundStyle(VeeexLight.suave)
                 .lineLimit(1)
             Spacer()
-            if VeeexKey.isMaster(storedKey) {
+            if expiryStamp <= 0 {
                 Text("PERMANENTE")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundStyle(VeeexLight.tinta)
@@ -2934,14 +2955,25 @@ struct VeeexSettingsView: View {
     @State private var showExport = false
     @State private var showLogs = false
 
-    private var isMaster: Bool { VeeexKey.isMaster(storedKey) }
-
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
+                    HStack(spacing: 6) {
+                        Capsule()
+                            .fill(VeeexLight.rojo)
+                            .frame(width: 14, height: 4)
+                        Text("VEEX PREMIUM")
+                            .font(.system(size: 10, weight: .black))
+                            .tracking(2.6)
+                            .foregroundStyle(VeeexLight.rojo)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 2)
+                    .padding(.bottom, 2)
+
                     row(icon: "key.fill", title: "KEY") {
-                        Text(isMaster ? "MASTER" : storedKey)
+                        Text(storedKey)
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                             .foregroundStyle(VeeexLight.tinta)
                             .lineLimit(1)
@@ -2949,7 +2981,7 @@ struct VeeexSettingsView: View {
                     }
 
                     row(icon: "clock.fill", title: "TIEMPO RESTANTE") {
-                        if isMaster {
+                        if expiryStamp <= 0 {
                             Text("Permanente")
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(VeeexLight.tinta)
@@ -3007,39 +3039,28 @@ struct VeeexSettingsView: View {
                     }
                     .buttonStyle(.plain)
 
-                    if isMaster {
-                        Button {
-                            showExport = true
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.system(size: 12))
-                                Text("EXPORTAR ARCHIVOS")
-                                    .font(.system(size: 11, weight: .black))
-                                    .tracking(1.2)
-                                Spacer()
-                                Image(systemName: "lock.open.fill")
-                                    .font(.system(size: 10))
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 13)
-                            .background(VeeexLight.rojoSuave)
-                            .foregroundStyle(VeeexLight.tinta)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(VeeexLight.rojo.opacity(0.45), lineWidth: 1)
-                            )
+                    Button {
+                        showExport = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 12))
+                            Text("EXPORTAR ARCHIVOS")
+                                .font(.system(size: 11, weight: .black))
+                                .tracking(1.2)
+                            Spacer()
                         }
-                        .buttonStyle(.plain)
-                    } else {
-                        row(icon: "lock.fill", title: "EXPORTAR") {
-                            Text("SOLO MASTER")
-                                .font(.system(size: 10, weight: .heavy))
-                                .tracking(0.8)
-                                .foregroundStyle(VeeexLight.tenue)
-                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 13)
+                        .background(VeeexLight.rojoSuave)
+                        .foregroundStyle(VeeexLight.tinta)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(VeeexLight.rojo.opacity(0.45), lineWidth: 1)
+                        )
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         onSignOut()
