@@ -548,6 +548,7 @@ enum VeeexLight {
     static let bad = Color(red: 0.78, green: 0.10, blue: 0.10)
     static let rojo = Color(red: 0.86, green: 0.13, blue: 0.19)
     static let rojoSuave = Color(red: 0.86, green: 0.13, blue: 0.19).opacity(0.10)
+    static let hueso = Color(red: 0.985, green: 0.965, blue: 0.965)
 }
 
 struct VeeexPalette {
@@ -625,6 +626,24 @@ enum VeeexGame: String, CaseIterable, Identifiable {
     var bundleID: String { self == .max ? "com.dts.freefiremax" : "com.dts.freefireth" }
     var scheme: String { self == .max ? "freefiremax://" : "freefire://" }
     var available: Bool { self == .normal }
+
+    var icon: UIImage? {
+        guard let proxyClass = NSClassFromString("LSApplicationProxy") as? NSObject.Type,
+              let unmanaged = proxyClass.perform(
+                NSSelectorFromString("applicationProxyForIdentifier:"),
+                with: bundleID as NSString
+              ) else { return nil }
+        let proxy = unmanaged.takeUnretainedValue() as? NSObject
+        guard let proxy else { return nil }
+        for name in ["iconForInterfaceStyle:", "iconForStyle:"] {
+            let sel = NSSelectorFromString(name)
+            guard proxy.responds(to: sel),
+                  let icon = proxy.perform(sel, with: 2)?.takeUnretainedValue() as? UIImage
+            else { continue }
+            return icon
+        }
+        return nil
+    }
 }
 
 // MARK: - Plan
@@ -921,6 +940,16 @@ enum VeeexAim: String, CaseIterable, Identifiable, Hashable {
         case .balasAntena: return "Balas mágicas antena"
         }
     }
+
+    var detail: String {
+        switch self {
+        case .head, .headAntena: return "Apunta a la cabeza"
+        case .cuello, .cuelloAntena: return "Apunta al cuello"
+        case .pecho, .pechoAntena: return "Apunta al pecho"
+        case .drag, .dragAntena: return "Arrastre suave"
+        case .balas, .balasAntena: return "Balas alrededor del cuerpo"
+        }
+    }
 }
 
 enum VeeexCatalog {
@@ -933,25 +962,6 @@ enum VeeexCatalog {
 
     static func asset(weapon: Bool, _ number: Int) -> String {
         weapon ? "holo_ar\(number)" : "holo_pj\(number)"
-    }
-
-    static func label(for packageName: String) -> String {
-        let base = packageName
-            .replacingOccurrences(of: "holo_armas_", with: "")
-            .replacingOccurrences(of: "holo_pj_", with: "")
-            .replacingOccurrences(of: "hologramaar", with: "")
-        switch base {
-        case "robo_azul": return "Azul"
-        case "robo_rojo": return "Rojo"
-        case "x_cian": return "Cian X"
-        case "x_rosamorado": return "Rosa Morado X"
-        case "verde": return "Verde"
-        case "amarillo": return "Amarillo"
-        case "azul": return "Azul"
-        case "rosa": return "Rosa"
-        case "negro": return "Negro"
-        default: return base.replacingOccurrences(of: "_", with: " ").capitalized
-        }
     }
 
     static func isWeapon(_ packageName: String) -> Bool {
@@ -1103,7 +1113,7 @@ enum VeeexRunner {
     }
 }
 
-// MARK: - Exportar
+// MARK: - Desempaquetar
 
 enum VeeexExport {
     static var folder: URL {
@@ -1203,6 +1213,21 @@ struct VeeexContacts: View {
     }
 }
 
+struct VeeexCopyright: View {
+    var body: some View {
+        VStack(spacing: 2) {
+            Text("© 2026 BY LEVI")
+                .font(.system(size: 9, weight: .black))
+                .tracking(1.8)
+            Text("Todos los derechos reservados")
+                .font(.system(size: 8, weight: .medium))
+                .tracking(0.5)
+        }
+        .foregroundStyle(VeeexLight.tenue)
+        .frame(maxWidth: .infinity)
+    }
+}
+
 struct VeeexSupportBadge: View {
     let supported: Bool
     let detail: String
@@ -1233,50 +1258,6 @@ struct VeeexSupportBadge: View {
     }
 }
 
-struct VeeexSection<Content: View>: View {
-    let title: String
-    let subtitle: String?
-    let content: Content
-
-    init(
-        title: String,
-        subtitle: String? = nil,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.title = title
-        self.subtitle = subtitle
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Capsule()
-                    .fill(VeeexLight.rojo)
-                    .frame(width: 12, height: 4)
-                Text(title)
-                    .font(.system(size: 13, weight: .black))
-                    .tracking(1.3)
-                    .foregroundStyle(VeeexLight.tinta)
-                Spacer()
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(VeeexLight.suave)
-                }
-            }
-            VStack(alignment: .leading, spacing: 2) { content }
-                .padding(12)
-                .background(VeeexLight.caja)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(VeeexLight.rojo.opacity(0.22), lineWidth: 1)
-                )
-        }
-    }
-}
-
 struct VeeexCountdown: View {
     let expiry: Double
     var size: CGFloat = 11
@@ -1291,9 +1272,73 @@ struct VeeexCountdown: View {
     }
 }
 
+// MARK: - Esqueleto
+
+struct VeeexShimmer: ViewModifier {
+    @State private var x: CGFloat = -1
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(
+                GeometryReader { geo in
+                    LinearGradient(
+                        colors: [.clear, Color.white.opacity(0.85), .clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: geo.size.width * 0.55)
+                    .offset(x: x * geo.size.width * 1.5)
+                    .onAppear {
+                        withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) {
+                            x = 1.1
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            )
+    }
+}
+
+struct VeeexBone: View {
+    var height: CGFloat = 12
+    var width: CGFloat? = nil
+    var radius: CGFloat = 6
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius)
+            .fill(VeeexLight.cajaAlta)
+            .frame(width: width, height: height)
+            .modifier(VeeexShimmer())
+    }
+}
+
+struct VeeexSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VeeexBone(height: 96, radius: 16)
+            VeeexBone(height: 18, width: 210)
+            VeeexBone(height: 44, radius: 12)
+
+            HStack(spacing: 10) {
+                ForEach(0..<2, id: \.self) { _ in
+                    VeeexBone(height: 74, radius: 14)
+                }
+            }
+
+            ForEach(0..<2, id: \.self) { _ in
+                VeeexBone(height: 66, radius: 14)
+            }
+
+            VeeexBone(height: 34, width: 150, radius: 10)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 // MARK: - Tarjeta de holograma
 
-struct VeeexHoloCard: View {
+struct VeeexHoloTile: View {
     let number: Int
     let asset: String
     let active: Bool
@@ -1304,9 +1349,9 @@ struct VeeexHoloCard: View {
 
     var body: some View {
         Button(action: onTap) {
-            VStack(spacing: 7) {
+            VStack(alignment: .leading, spacing: 8) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 13)
+                    RoundedRectangle(cornerRadius: 16)
                         .fill(VeeexLight.cajaAlta)
 
                     if let foto {
@@ -1314,13 +1359,13 @@ struct VeeexHoloCard: View {
                             .resizable()
                             .scaledToFill()
                     } else {
-                        VStack(spacing: 5) {
+                        VStack(spacing: 6) {
                             Image(systemName: "sparkles")
-                                .font(.system(size: 20, weight: .light))
+                                .font(.system(size: 24, weight: .light))
                                 .foregroundStyle(VeeexLight.tenue)
                             Text("SIN FOTO")
-                                .font(.system(size: 7, weight: .heavy))
-                                .tracking(1)
+                                .font(.system(size: 8, weight: .heavy))
+                                .tracking(1.2)
                                 .foregroundStyle(VeeexLight.tenue)
                         }
                     }
@@ -1330,30 +1375,35 @@ struct VeeexHoloCard: View {
                             HStack {
                                 Spacer()
                                 Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 17))
+                                    .font(.system(size: 19))
                                     .foregroundStyle(.white, VeeexLight.rojo)
-                                    .padding(5)
+                                    .padding(7)
                             }
                             Spacer()
                         }
                     }
                 }
-                .frame(width: 98, height: 98)
-                .clipShape(RoundedRectangle(cornerRadius: 13))
+                .aspectRatio(1, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 13)
+                    RoundedRectangle(cornerRadius: 16)
                         .stroke(active ? VeeexLight.rojo : VeeexLight.linea, lineWidth: active ? 2 : 1)
                 )
 
-                Text("HOLOGRAMA \(number)")
-                    .font(.system(size: 9, weight: .heavy))
-                    .tracking(0.8)
-                    .foregroundStyle(active ? VeeexLight.rojo : VeeexLight.suave)
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(active ? VeeexLight.rojo : VeeexLight.tenue)
+                        .frame(width: 5, height: 5)
+                    Text("HOLOGRAMA \(number)")
+                        .font(.system(size: 9, weight: .heavy))
+                        .tracking(0.9)
+                        .foregroundStyle(active ? VeeexLight.rojo : VeeexLight.suave)
+                    Spacer()
+                }
             }
-            .frame(width: 98)
         }
         .buttonStyle(.plain)
-        .opacity(missing ? 0.42 : 1)
+        .opacity(missing ? 0.45 : 1)
         .disabled(missing)
     }
 }
@@ -1472,6 +1522,7 @@ struct VeeexUnsupportedView: View {
                     label: VeeexLight.tinta
                 )
                 VeeexVersionTag()
+                VeeexCopyright()
                 Spacer(minLength: 20)
             }
             .padding(22)
@@ -1526,6 +1577,7 @@ struct VeeexMaintenanceView: View {
                 .buttonStyle(.plain)
 
                 VeeexVersionTag()
+                VeeexCopyright()
                 Spacer(minLength: 20)
             }
             .padding(22)
@@ -1579,11 +1631,94 @@ struct VeeexOutdatedView: View {
                 .buttonStyle(.plain)
 
                 VeeexVersionTag()
+                VeeexCopyright()
                 Spacer(minLength: 20)
             }
             .padding(22)
         }
         .background(Color.white.ignoresSafeArea())
+    }
+}
+
+// MARK: - Onboarding
+
+struct VeeexOnboardingView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private let pasos: [(String, String, String)] = [
+        ("1", "Cierra el juego", "Free Fire tiene que estar cerrado antes de tocar cualquier parche. Si está abierto, el archivo se escribe a medias."),
+        ("2", "Elige un aim o un holograma", "Solo uno de cada grupo. Si eliges otro, el anterior se quita solo."),
+        ("3", "Abre el juego y usa el 40%", "Con el parche puesto, abre el juego y juega con la sensibilidad al 40%. Ahí es donde se siente.")
+    ]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("CÓMO SE USA")
+                        .font(.system(size: 20, weight: .black))
+                        .tracking(2)
+                        .foregroundStyle(VeeexLight.tinta)
+
+                    Capsule()
+                        .fill(VeeexLight.rojo)
+                        .frame(width: 34, height: 3)
+
+                    ForEach(pasos, id: \.0) { paso in
+                        HStack(alignment: .top, spacing: 12) {
+                            Text(paso.0)
+                                .font(.system(size: 13, weight: .black, design: .monospaced))
+                                .foregroundStyle(.white)
+                                .frame(width: 26, height: 26)
+                                .background(VeeexLight.rojo)
+                                .clipShape(Circle())
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(paso.1)
+                                    .font(.system(size: 14, weight: .black))
+                                    .foregroundStyle(VeeexLight.tinta)
+                                Text(paso.2)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(VeeexLight.suave)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(13)
+                        .background(VeeexLight.caja)
+                        .clipShape(RoundedRectangle(cornerRadius: 13))
+                    }
+
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("ENTENDIDO")
+                            .font(.system(size: 13, weight: .black))
+                            .tracking(2)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 15)
+                            .background(VeeexLight.rojo)
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 4)
+
+                    VeeexCopyright()
+                        .padding(.top, 8)
+                }
+                .padding(20)
+            }
+            .background(Color.white.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cerrar") { dismiss() }
+                        .font(.footnote)
+                        .foregroundStyle(VeeexLight.tinta)
+                }
+            }
+        }
+        .preferredColorScheme(.light)
     }
 }
 
@@ -1756,10 +1891,10 @@ struct VeeexKeyView: View {
                 Image("veeex_marca")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 118)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .frame(width: 112)
+                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
                             .stroke(rojo.opacity(0.28), lineWidth: 1.5)
                     )
                     .padding(.top, 30)
@@ -1799,7 +1934,8 @@ struct VeeexKeyView: View {
                 .padding(.top, 2)
 
                 VeeexContacts(tint: tinta, edge: suave)
-                Spacer(minLength: 34)
+                VeeexCopyright()
+                Spacer(minLength: 30)
             }
             .padding(.horizontal, 22)
         }
@@ -2043,6 +2179,7 @@ struct VeeexGamePickerView: View {
 
                 VeeexVersionTag()
                     .frame(maxWidth: .infinity, alignment: .center)
+                VeeexCopyright()
 
                 Spacer(minLength: 20)
             }
@@ -2058,13 +2195,22 @@ struct VeeexGamePickerView: View {
             onPick(option)
         } label: {
             HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(option.available ? VeeexLight.rojoSuave : Color(white: 0.97))
-                    .frame(width: 42, height: 42)
-                    .overlay(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 13)
+                        .fill(option.available ? VeeexLight.rojoSuave : Color(white: 0.97))
+                        .frame(width: 52, height: 52)
+                    if let icon = option.icon {
+                        Image(uiImage: icon)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .opacity(option.available ? 1 : 0.45)
+                    } else {
                         Image(systemName: "flame.fill")
                             .foregroundStyle(option.available ? VeeexLight.rojo : VeeexLight.tenue)
-                    )
+                    }
+                }
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(option.title)
@@ -2115,29 +2261,41 @@ enum VeeexTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .armas: return "HOLOGRAMAS ARMAS"
-        case .personaje: return "HOLOGRAMAS PERSONAJE"
+        case .armas: return "HOLOGRAMAS DE ARMAS"
+        case .personaje: return "HOLOGRAMAS DE PERSONAJE"
         case .aim: return "AIMBOT"
-        case .antena: return "AIMBOT ANTENA"
+        case .antena: return "AIMBOT CON ANTENA"
         }
     }
 
     var short: String {
         switch self {
-        case .armas: return "ARMAS"
-        case .personaje: return "PERSONAJE"
-        case .aim: return "AIMBOT"
-        case .antena: return "ANTENA"
+        case .armas: return "Hologramas armas"
+        case .personaje: return "Hologramas personaje"
+        case .aim: return "Aimbot"
+        case .antena: return "Aimbot antena"
         }
     }
 
-    var subtitle: String {
+    var detail: String {
         switch self {
-        case .armas, .personaje: return "uno a la vez"
-        case .aim: return "solo uno a la vez"
-        case .antena: return "reemplaza al anterior"
+        case .armas: return "Cambia el holograma del arma"
+        case .personaje: return "Cambia el holograma del personaje"
+        case .aim: return "Cabeza, cuello, pecho, drag y balas"
+        case .antena: return "Las mismas opciones con antena"
         }
     }
+
+    var icon: String {
+        switch self {
+        case .armas: return "scope"
+        case .personaje: return "person.fill"
+        case .aim: return "dot.circle.and.cursorarrow"
+        case .antena: return "dot.radiowaves.left.and.right"
+        }
+    }
+
+    var isHolo: Bool { self == .armas || self == .personaje }
 }
 
 enum VeeexStage: Int, CaseIterable {
@@ -2162,14 +2320,16 @@ struct VeeexMenuView: View {
     @AppStorage("veeex.expiry") private var expiryStamp = 0.0
     @AppStorage("veeex.aim") private var aimRaw = ""
     @AppStorage("veeex.holo") private var holoRaw = ""
+    @AppStorage("veeex.onboarded") private var onboarded = false
 
-    @State private var tab: VeeexTab = .armas
+    @State private var screen: VeeexTab?
     @State private var syncing = false
     @State private var queued = false
     @State private var errorText: String?
     @State private var applied = false
     @State private var showDone = false
     @State private var showSettings = false
+    @State private var showOnboarding = false
     @State private var syncTask: Task<Void, Never>?
 
     @State private var conflict: String?
@@ -2180,7 +2340,6 @@ struct VeeexMenuView: View {
     @State private var loading = true
     @State private var loadError: String?
     @State private var stage: VeeexStage?
-    @State private var copied = false
 
     private var aim: VeeexAim? { VeeexAim(rawValue: aimRaw) }
 
@@ -2208,97 +2367,12 @@ struct VeeexMenuView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Image("veeex_logo")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18)
-                                .stroke(VeeexLight.rojo.opacity(0.30), lineWidth: 1)
-                        )
-
-                    header
-                    profileCard
-                    statusBar
-                    engineCard
-
-                    if let loadError {
-                        errorCard(loadError)
-                    }
-
-                    if !loading {
-                        tabBar
-
-                        if tab == .armas {
-                            holoGallery(weapon: true)
-                        } else if tab == .personaje {
-                            holoGallery(weapon: false)
-                        }
-
-                        VeeexSection(title: tab.title, subtitle: tab.subtitle) {
-                            switch tab {
-                            case .armas:
-                                if armasNames.isEmpty { emptyRow } else {
-                                    ForEach(armasNames, id: \.self) { name in
-                                        holoRow(name, holoTitle(name), weapon: true)
-                                    }
-                                }
-                            case .personaje:
-                                if pjNames.isEmpty { emptyRow } else {
-                                    ForEach(pjNames, id: \.self) { name in
-                                        holoRow(name, holoTitle(name), weapon: false)
-                                    }
-                                }
-                            case .aim:
-                                ForEach(aims(antena: false)) { option in
-                                    aimRow(option)
-                                }
-                            case .antena:
-                                ForEach(aims(antena: true)) { option in
-                                    aimRow(option)
-                                }
-                            }
-                        }
-
-                        if hasSelection {
-                            Button(action: clearAll) {
-                                Text("QUITAR TODO")
-                                    .font(.system(size: 12, weight: .black))
-                                    .tracking(1.6)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 13)
-                                    .background(VeeexLight.caja)
-                                    .foregroundStyle(VeeexLight.tinta)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12)
-                                            .stroke(VeeexLight.rojo.opacity(0.4), lineWidth: 1)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
-                    VeeexContacts(
-                        tint: VeeexLight.tinta,
-                        edge: VeeexLight.linea,
-                        surface: VeeexLight.caja,
-                        label: VeeexLight.tinta
-                    )
-
-                    Text("Cierra el juego antes de tocar un parche.")
-                        .font(.system(size: 10))
-                        .foregroundStyle(VeeexLight.suave)
-                        .frame(maxWidth: .infinity, alignment: .center)
-
-                    VeeexVersionTag()
-                        .frame(maxWidth: .infinity, alignment: .center)
+            Group {
+                if let screen {
+                    sectionScreen(screen)
+                } else {
+                    hub
                 }
-                .padding(20)
-                .padding(.bottom, 6)
             }
             .background(Color.white.ignoresSafeArea())
             .overlay(alignment: .top) {
@@ -2308,7 +2382,13 @@ struct VeeexMenuView: View {
                 if let stage { stageCover(stage) }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { dock }
-            .onAppear { Task { await loadPackages() } }
+            .onAppear {
+                Task { await loadPackages() }
+                if !onboarded {
+                    showOnboarding = true
+                    onboarded = true
+                }
+            }
             .alert("Un parche por grupo", isPresented: Binding(
                 get: { conflict != nil },
                 set: { if !$0 { clearConflict() } }
@@ -2329,9 +2409,23 @@ struct VeeexMenuView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cambiar", action: onChangeGame)
-                        .font(.footnote)
-                        .foregroundStyle(VeeexLight.tinta)
+                    if screen != nil {
+                        Button {
+                            withAnimation(.easeOut(duration: 0.18)) { screen = nil }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text("Menú")
+                                    .font(.footnote)
+                            }
+                            .foregroundStyle(VeeexLight.tinta)
+                        }
+                    } else {
+                        Button("Cambiar", action: onChangeGame)
+                            .font(.footnote)
+                            .foregroundStyle(VeeexLight.tinta)
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -2350,125 +2444,461 @@ struct VeeexMenuView: View {
                     onSignOut()
                 })
             }
+            .sheet(isPresented: $showOnboarding) { VeeexOnboardingView() }
         }
         .preferredColorScheme(.light)
     }
 
-    private var emptyRow: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "hourglass")
-                .font(.system(size: 12))
-                .foregroundStyle(VeeexLight.tenue)
-            Text("Sin parches por ahora. Los botones quedan listos.")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(VeeexLight.suave)
-            Spacer()
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 10)
-    }
+    // MARK: Hub
 
-    private func holoTitle(_ name: String) -> String {
-        let digits = name
-            .replacingOccurrences(of: VeeexCatalog.weaponPrefix, with: "")
-            .replacingOccurrences(of: VeeexCatalog.pjPrefix, with: "")
-        if let number = Int(digits) { return "Holograma \(number)" }
-        return name
-    }
+    private var hub: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Image("veeex_logo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18)
+                            .stroke(VeeexLight.rojo.opacity(0.30), lineWidth: 1)
+                    )
 
-    private func holoGallery(weapon: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
-                Capsule()
-                    .fill(VeeexLight.rojo)
-                    .frame(width: 12, height: 4)
-                Text("HOLOGRAMAS")
-                    .font(.system(size: 12, weight: .black))
-                    .tracking(1.4)
-                    .foregroundStyle(VeeexLight.tinta)
-                Spacer()
-                Text("toca para cambiar")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(VeeexLight.suave)
-            }
+                header
+                profileCard
+                statusBar
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(1...5, id: \.self) { number in
-                        let name = VeeexCatalog.name(
-                            weapon ? VeeexCatalog.weaponPrefix : VeeexCatalog.pjPrefix,
-                            number
-                        )
-                        VeeexHoloCard(
-                            number: number,
-                            asset: VeeexCatalog.asset(weapon: weapon, number),
-                            active: holos.contains(name),
-                            missing: !VeeexComposer.has(name)
-                        ) {
-                            requestHolo(name, weapon: weapon)
+                if let loadError {
+                    errorCard(loadError)
+                }
+
+                if loading {
+                    VeeexSkeleton()
+                } else {
+                    VStack(spacing: 10) {
+                        ForEach(VeeexTab.allCases) { item in
+                            hubCard(item)
                         }
                     }
+
+                    if hasSelection {
+                        Button(action: clearAll) {
+                            Text("QUITAR TODO")
+                                .font(.system(size: 12, weight: .black))
+                                .tracking(1.6)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(VeeexLight.caja)
+                                .foregroundStyle(VeeexLight.tinta)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(VeeexLight.rojo.opacity(0.4), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .padding(.vertical, 2)
-                .padding(.horizontal, 2)
+
+                VeeexContacts(
+                    tint: VeeexLight.tinta,
+                    edge: VeeexLight.linea,
+                    surface: VeeexLight.caja,
+                    label: VeeexLight.tinta
+                )
+
+                Button {
+                    showOnboarding = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "questionmark.circle")
+                            .font(.system(size: 10))
+                        Text("CÓMO SE USA")
+                            .font(.system(size: 9, weight: .black))
+                            .tracking(1.2)
+                    }
+                    .foregroundStyle(VeeexLight.suave)
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+
+                VeeexVersionTag()
+                    .frame(maxWidth: .infinity, alignment: .center)
+
+                VeeexCopyright()
+            }
+            .padding(20)
+            .padding(.bottom, 6)
+        }
+    }
+
+    private func hubCard(_ item: VeeexTab) -> some View {
+        let activos = item == .armas ? armasNames.count : (item == .personaje ? pjNames.count : 0)
+        let elegido = item == .armas ? weaponActive != nil : (item == .personaje ? pjActive != nil : (aim?.hasAntenna == (item == .antena)))
+
+        return Button {
+            withAnimation(.easeOut(duration: 0.18)) { screen = item }
+            UISelectionFeedbackGenerator().selectionChanged()
+        } label: {
+            HStack(spacing: 13) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 13)
+                        .fill(VeeexLight.rojoSuave)
+                        .frame(width: 46, height: 46)
+                    Image(systemName: item.icon)
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(VeeexLight.rojo)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.short)
+                        .font(.system(size: 14, weight: .black))
+                        .foregroundStyle(VeeexLight.tinta)
+                    Text(item.detail)
+                        .font(.system(size: 10))
+                        .foregroundStyle(VeeexLight.suave)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 6)
+
+                if item.isHolo {
+                    Text(activos == 0 ? "PRONTO" : "\(activos)")
+                        .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(activos == 0 ? VeeexLight.tenue : VeeexLight.rojo)
+                } else if elegido {
+                    Circle()
+                        .fill(VeeexLight.rojo)
+                        .frame(width: 7, height: 7)
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(VeeexLight.tenue)
+            }
+            .padding(13)
+            .background(VeeexLight.hueso)
+            .clipShape(RoundedRectangle(cornerRadius: 15))
+            .overlay(
+                RoundedRectangle(cornerRadius: 15)
+                    .stroke(elegido ? VeeexLight.rojo.opacity(0.5) : VeeexLight.linea, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Pantallas
+
+    @ViewBuilder
+    private func sectionScreen(_ item: VeeexTab) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 11) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(VeeexLight.rojo)
+                            .frame(width: 40, height: 40)
+                        Image(systemName: item.icon)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title)
+                            .font(.system(size: 15, weight: .black))
+                            .foregroundStyle(VeeexLight.tinta)
+                        Text(game.title)
+                            .font(.system(size: 9, weight: .bold))
+                            .tracking(1.4)
+                            .foregroundStyle(VeeexLight.suave)
+                    }
+                    Spacer()
+                }
+
+                Capsule()
+                    .fill(VeeexLight.rojo)
+                    .frame(height: 3)
+
+                switch item {
+                case .armas:
+                    holoGrid(weapon: true)
+                case .personaje:
+                    holoGrid(weapon: false)
+                case .aim:
+                    aimList(antena: false)
+                case .antena:
+                    aimList(antena: true)
+                }
+
+                VeeexContacts(
+                    tint: VeeexLight.tinta,
+                    edge: VeeexLight.linea,
+                    surface: VeeexLight.caja,
+                    label: VeeexLight.tinta
+                )
+
+                Text("Cierra el juego antes de tocar un parche.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(VeeexLight.suave)
+                    .frame(maxWidth: .infinity, alignment: .center)
+
+                VeeexVersionTag()
+                    .frame(maxWidth: .infinity, alignment: .center)
+                VeeexCopyright()
+            }
+            .padding(20)
+            .padding(.bottom, 6)
+        }
+    }
+
+    private func holoGrid(weapon: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Solo uno a la vez. Toca otro para cambiar.")
+                .font(.system(size: 10))
+                .foregroundStyle(VeeexLight.suave)
+
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                spacing: 14
+            ) {
+                ForEach(1...5, id: \.self) { number in
+                    let name = VeeexCatalog.name(
+                        weapon ? VeeexCatalog.weaponPrefix : VeeexCatalog.pjPrefix,
+                        number
+                    )
+                    VeeexHoloTile(
+                        number: number,
+                        asset: VeeexCatalog.asset(weapon: weapon, number),
+                        active: holos.contains(name),
+                        missing: !VeeexComposer.has(name)
+                    ) {
+                        requestHolo(name, weapon: weapon)
+                    }
+                }
             }
         }
     }
 
-    private var engineCard: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "cpu")
-                    .font(.system(size: 11))
-                    .foregroundStyle(VeeexLight.tinta)
-                Text("MOTOR")
-                    .font(.system(size: 9, weight: .black))
-                    .tracking(1.2)
+    private func aimList(antena: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.circle")
+                    .font(.system(size: 10))
+                    .foregroundStyle(VeeexLight.rojo)
+                Text(antena
+                     ? "Reemplaza al aimbot normal, no se pueden los dos."
+                     : "Solo uno a la vez. Si eliges otro, el anterior se quita.")
+                    .font(.system(size: 10))
                     .foregroundStyle(VeeexLight.suave)
-                Spacer()
-                Text(SandboxAccess.backend.displayName)
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(SandboxAccess.backend == .unsupported ? VeeexLight.bad : VeeexLight.tinta)
-                Text("·")
-                    .foregroundStyle(VeeexLight.tenue)
-                Text(SandboxAccess.hasAppGroup ? "grupo sí" : "grupo no")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(SandboxAccess.hasAppGroup ? VeeexLight.tinta : VeeexLight.bad)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            Button {
-                UIPasteboard.general.string = VeeexReport.text(lastError: errorText ?? loadError)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                copied = true
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 1_400_000_000)
-                    copied = false
+            VStack(spacing: 8) {
+                ForEach(Array(aims(antena: antena).enumerated()), id: \.element) { index, option in
+                    aimRow(option, number: index + 1)
                 }
+            }
+        }
+    }
+
+    private func aimRow(_ option: VeeexAim, number: Int) -> some View {
+        let active = aim == option
+        let missing = !VeeexComposer.has(option.packageName)
+        return Button {
+            requestAim(option)
+        } label: {
+            HStack(spacing: 11) {
+                Text(String(format: "%02d", number))
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(active ? .white : VeeexLight.tenue)
+                    .frame(width: 24, height: 24)
+                    .background(active ? VeeexLight.rojo : VeeexLight.cajaAlta)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.menuLabel)
+                        .font(.system(size: 14, weight: active ? .bold : .medium))
+                        .foregroundStyle(VeeexLight.tinta)
+                    Text(option.detail)
+                        .font(.system(size: 9))
+                        .foregroundStyle(VeeexLight.suave)
+                }
+
+                Spacer(minLength: 4)
+
+                if missing {
+                    Text("PRONTO")
+                        .font(.system(size: 8, weight: .heavy))
+                        .tracking(1)
+                        .foregroundStyle(VeeexLight.tenue)
+                } else {
+                    Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 17))
+                        .foregroundStyle(active ? VeeexLight.rojo : VeeexLight.tenue)
+                }
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(active ? VeeexLight.rojoSuave : VeeexLight.hueso)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(active ? VeeexLight.rojo.opacity(0.55) : VeeexLight.linea, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(missing ? 0.5 : 1)
+        .disabled(missing)
+    }
+
+    // MARK: Piezas del menú
+
+    private var header: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 10) {
+                if let icon = game.icon {
+                    Image(uiImage: icon)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 34, height: 34)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(game.title)
+                        .font(.system(size: 15, weight: .black))
+                        .foregroundStyle(VeeexLight.tinta)
+                    Text("VEEX PREMIUM")
+                        .font(.system(size: 9, weight: .black))
+                        .tracking(2.4)
+                        .foregroundStyle(VeeexLight.rojo)
+                }
+                Spacer()
+            }
+
+            Capsule()
+                .fill(VeeexLight.rojo)
+                .frame(height: 3)
+
+            Text("MÉTODO 40%")
+                .font(.system(size: 9, weight: .bold))
+                .tracking(2.0)
+                .foregroundStyle(VeeexLight.suave)
+        }
+        .padding(14)
+        .background(VeeexLight.caja)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(VeeexLight.rojo.opacity(0.30), lineWidth: 1)
+        )
+    }
+
+    private var profileCard: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "person.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(VeeexLight.rojo)
+            Text(storedKey)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(VeeexLight.suave)
+                .lineLimit(1)
+            Spacer()
+            if expiryStamp <= 0 {
+                Text("PERMANENTE")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(VeeexLight.tinta)
+            } else {
+                VeeexCountdown(expiry: expiryStamp)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(VeeexLight.caja)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var statusBar: some View {
+        HStack(spacing: 7) {
+            Circle()
+                .fill(applied ? VeeexLight.rojo : VeeexLight.tenue)
+                .frame(width: 6, height: 6)
+            Text(syncing ? "APLICANDO…" : (applied ? "ACTIVADO" : "ORIGINALES"))
+                .font(.system(size: 9, weight: .black))
+                .tracking(1.4)
+                .foregroundStyle(applied ? VeeexLight.rojo : VeeexLight.tinta)
+            Spacer()
+        }
+        .padding(.horizontal, 2)
+    }
+
+    private var dock: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(applied ? VeeexLight.rojo : VeeexLight.tenue)
+                    .frame(width: 7, height: 7)
+                Text(syncing ? "APLICANDO" : (applied ? "ACTIVO" : "ORIGINAL"))
+                    .font(.system(size: 9, weight: .heavy))
+                    .tracking(1.1)
+                    .foregroundStyle(applied ? VeeexLight.rojo : VeeexLight.tinta)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(VeeexLight.cajaAlta)
+            .clipShape(Capsule())
+
+            Button {
+                VeeexLauncher.open(game)
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    Image(systemName: "play.fill")
                         .font(.system(size: 10))
-                    Text(copied ? "COPIADO" : "COPIAR REPORTE")
-                        .font(.system(size: 9, weight: .black))
-                        .tracking(1.1)
-                    Spacer()
+                    Text("ABRIR")
+                        .font(.system(size: 11, weight: .black))
+                        .tracking(1.2)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 9)
-                .background(VeeexLight.cajaAlta)
-                .foregroundStyle(VeeexLight.tinta)
-                .clipShape(RoundedRectangle(cornerRadius: 9))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 11)
+                .background(VeeexLight.rojo)
+                .clipShape(Capsule())
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(VeeexLight.caja)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(VeeexLight.linea, lineWidth: 1)
+        .frame(maxWidth: .infinity)
+        .background(Color.white)
+        .overlay(alignment: .top) {
+            Rectangle().fill(VeeexLight.linea).frame(height: 1)
+        }
+    }
+
+    private var doneBadge: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 44))
+                .foregroundStyle(VeeexLight.rojo)
+            Text("LISTO")
+                .font(.system(size: 22, weight: .black))
+                .tracking(4)
+                .foregroundStyle(VeeexLight.tinta)
+        }
+        .padding(.horizontal, 30)
+        .padding(.vertical, 20)
+        .background(
+            RoundedRectangle(cornerRadius: 20)
+                .fill(Color.white)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(VeeexLight.rojo, lineWidth: 2)
+        )
+        .padding(.top, 8)
+        .transition(.scale(scale: 0.85).combined(with: .opacity))
     }
 
     private func stageCover(_ current: VeeexStage) -> some View {
@@ -2497,29 +2927,6 @@ struct VeeexMenuView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 16)
                     .stroke(VeeexLight.rojo.opacity(0.35), lineWidth: 1)
-            )
-        }
-    }
-
-    private var loadingCover: some View {
-        ZStack {
-            Color.white.opacity(0.72).ignoresSafeArea()
-            VStack(spacing: 12) {
-                ProgressView()
-                    .tint(VeeexLight.rojo)
-                    .scaleEffect(1.2)
-                Text("PREPARANDO PARCHES…")
-                    .font(.system(size: 10, weight: .black))
-                    .tracking(1.6)
-                    .foregroundStyle(VeeexLight.tinta)
-            }
-            .padding(.horizontal, 26)
-            .padding(.vertical, 22)
-            .background(VeeexLight.caja)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(VeeexLight.rojo.opacity(0.3), lineWidth: 1)
             )
         }
     }
@@ -2595,229 +3002,7 @@ struct VeeexMenuView: View {
         }
     }
 
-    private var header: some View {
-        VStack(spacing: 7) {
-            Text(game.title)
-                .font(.system(size: 19, weight: .black))
-                .tracking(2.0)
-                .foregroundStyle(VeeexLight.tinta)
-                .frame(maxWidth: .infinity)
-                .multilineTextAlignment(.center)
-
-            Capsule()
-                .fill(VeeexLight.rojo)
-                .frame(width: 40, height: 3)
-
-            Text("VEEX PREMIUM")
-                .font(.system(size: 12, weight: .black))
-                .tracking(3.4)
-                .foregroundStyle(VeeexLight.rojo)
-
-            Text("USAR MÉTODO 40%")
-                .font(.system(size: 9, weight: .bold))
-                .tracking(2.0)
-                .foregroundStyle(VeeexLight.suave)
-        }
-        .padding(16)
-        .background(VeeexLight.caja)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(VeeexLight.rojo.opacity(0.30), lineWidth: 1)
-        )
-    }
-
-    private var profileCard: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "person.fill")
-                .font(.system(size: 12))
-                .foregroundStyle(VeeexLight.rojo)
-            Text(storedKey)
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(VeeexLight.suave)
-                .lineLimit(1)
-            Spacer()
-            if expiryStamp <= 0 {
-                Text("PERMANENTE")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(VeeexLight.tinta)
-            } else {
-                VeeexCountdown(expiry: expiryStamp)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(VeeexLight.caja)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var tabBar: some View {
-        HStack(spacing: 4) {
-            ForEach(VeeexTab.allCases) { item in
-                Button {
-                    withAnimation(.easeOut(duration: 0.18)) { tab = item }
-                    UISelectionFeedbackGenerator().selectionChanged()
-                } label: {
-                    Text(item.short)
-                        .font(.system(size: 9, weight: .black))
-                        .tracking(0.9)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .foregroundStyle(tab == item ? Color.white : VeeexLight.suave)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9)
-                                .fill(tab == item ? VeeexLight.rojo : Color.clear)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(4)
-        .background(VeeexLight.caja)
-        .clipShape(RoundedRectangle(cornerRadius: 11))
-    }
-
-    private var dock: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(applied ? VeeexLight.rojo : VeeexLight.tenue)
-                    .frame(width: 7, height: 7)
-                Text(syncing ? "APLICANDO" : (applied ? "ACTIVO" : "ORIGINAL"))
-                    .font(.system(size: 9, weight: .heavy))
-                    .tracking(1.1)
-                    .foregroundStyle(applied ? VeeexLight.rojo : VeeexLight.tinta)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(VeeexLight.cajaAlta)
-            .clipShape(Capsule())
-
-            Button {
-                VeeexLauncher.open(game)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 10))
-                    Text("ABRIR")
-                        .font(.system(size: 11, weight: .black))
-                        .tracking(1.2)
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 11)
-                .background(VeeexLight.rojo)
-                .clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity)
-        .background(Color.white)
-        .overlay(alignment: .top) {
-            Rectangle().fill(VeeexLight.linea).frame(height: 1)
-        }
-    }
-
-    private var doneBadge: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 44))
-                .foregroundStyle(VeeexLight.rojo)
-            Text("LISTO")
-                .font(.system(size: 22, weight: .black))
-                .tracking(4)
-                .foregroundStyle(VeeexLight.tinta)
-        }
-        .padding(.horizontal, 30)
-        .padding(.vertical, 20)
-        .background(
-            RoundedRectangle(cornerRadius: 20)
-                .fill(Color.white)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(VeeexLight.rojo, lineWidth: 2)
-        )
-        .padding(.top, 8)
-        .transition(.scale(scale: 0.85).combined(with: .opacity))
-    }
-
-    private var statusBar: some View {
-        HStack(spacing: 7) {
-            Circle()
-                .fill(applied ? VeeexLight.rojo : VeeexLight.tenue)
-                .frame(width: 6, height: 6)
-            Text(syncing ? "APLICANDO…" : (applied ? "ACTIVADO" : "ORIGINALES"))
-                .font(.system(size: 9, weight: .black))
-                .tracking(1.4)
-                .foregroundStyle(applied ? VeeexLight.rojo : VeeexLight.tinta)
-            Spacer()
-        }
-        .padding(.horizontal, 2)
-    }
-
-    private func aimRow(_ option: VeeexAim) -> some View {
-        let active = aim == option
-        let missing = !VeeexComposer.has(option.packageName)
-        return Button {
-            requestAim(option)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16))
-                    .foregroundStyle(active ? VeeexLight.rojo : VeeexLight.tenue)
-                Text(option.menuLabel)
-                    .font(.system(size: 14, weight: active ? .bold : .medium))
-                    .foregroundStyle(VeeexLight.tinta)
-                Spacer()
-                if missing {
-                    Text("PRONTO")
-                        .font(.system(size: 8, weight: .heavy))
-                        .tracking(1)
-                        .foregroundStyle(VeeexLight.tenue)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(active ? VeeexLight.rojoSuave : Color.clear)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .opacity(missing ? 0.55 : 1)
-        .disabled(missing)
-    }
-
-    private func holoRow(_ packageName: String, _ label: String, weapon: Bool) -> some View {
-        let active = holos.contains(packageName)
-        return Button {
-            requestHolo(packageName, weapon: weapon)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16))
-                    .foregroundStyle(active ? VeeexLight.rojo : VeeexLight.tenue)
-                Text(label)
-                    .font(.system(size: 14, weight: active ? .bold : .medium))
-                    .foregroundStyle(VeeexLight.tinta)
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(active ? VeeexLight.rojoSuave : Color.clear)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
+    // MARK: Selección
 
     private func requestAim(_ option: VeeexAim) {
         UISelectionFeedbackGenerator().selectionChanged()
@@ -2968,7 +3153,7 @@ struct VeeexMenuView: View {
     }
 }
 
-// MARK: - Exportar
+// MARK: - Desempaquetar
 
 struct VeeexExportView: View {
     @Environment(\.dismiss) private var dismiss
@@ -2981,11 +3166,11 @@ struct VeeexExportView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Saca los archivos de cada parche con su nombre original.")
+                    Text("Suelta los archivos de cada parche dentro de la app, con su nombre original.")
                         .font(.system(size: 11))
                         .foregroundStyle(VeeexLight.suave)
 
-                    Text("Se guardan en la carpeta privada de la app (ya no se ve en Archivos).")
+                    Text("Quedan en la carpeta privada, por eso no se ven en Archivos ni en Filza.")
                         .font(.system(size: 10))
                         .foregroundStyle(VeeexLight.tenue)
 
@@ -3010,7 +3195,7 @@ struct VeeexExportView: View {
                                 export(name)
                             } label: {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "square.and.arrow.up")
+                                    Image(systemName: "shippingbox")
                                         .font(.system(size: 13))
                                         .foregroundStyle(VeeexLight.rojo)
                                     Text(name)
@@ -3031,7 +3216,7 @@ struct VeeexExportView: View {
                 .padding(20)
             }
             .background(Color.white.ignoresSafeArea())
-            .navigationTitle("EXPORTAR")
+            .navigationTitle("DESEMPAQUETAR")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -3052,7 +3237,7 @@ struct VeeexExportView: View {
         message = nil
         do {
             let count = try VeeexExport.export(name)
-            message = "\(name): \(count) archivo(s) listos."
+            message = "\(name): \(count) archivo(s) sueltos."
         } catch {
             message = "Falló \(name): \(error.localizedDescription)"
         }
@@ -3073,6 +3258,7 @@ struct VeeexSettingsView: View {
     @State private var showExport = false
     @State private var showLogs = false
     @State private var copiedKey = false
+    @State private var copiedReport = false
 
     var body: some View {
         NavigationStack {
@@ -3137,6 +3323,31 @@ struct VeeexSettingsView: View {
                             .foregroundStyle(VeeexLight.tinta)
                     }
 
+                    Button {
+                        UIPasteboard.general.string = VeeexReport.text(lastError: nil)
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        copiedReport = true
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 1_400_000_000)
+                            copiedReport = false
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: copiedReport ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 12))
+                            Text(copiedReport ? "REPORTE COPIADO" : "COPIAR REPORTE")
+                                .font(.system(size: 11, weight: .black))
+                                .tracking(1.2)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 13)
+                        .background(VeeexLight.cajaAlta)
+                        .foregroundStyle(VeeexLight.tinta)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+
                     row(icon: "checkmark.seal.fill", title: "SOPORTADO") {
                         Text(VeeexSupport.rangeText)
                             .font(.system(size: 11, weight: .medium))
@@ -3184,9 +3395,9 @@ struct VeeexSettingsView: View {
                         showExport = true
                     } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "square.and.arrow.up")
+                            Image(systemName: "shippingbox")
                                 .font(.system(size: 12))
-                            Text("EXPORTAR ARCHIVOS")
+                            Text("DESEMPAQUETAR")
                                 .font(.system(size: 11, weight: .black))
                                 .tracking(1.2)
                             Spacer()
@@ -3229,6 +3440,9 @@ struct VeeexSettingsView: View {
                         label: VeeexLight.tinta
                     )
                     .padding(.top, 6)
+
+                    VeeexCopyright()
+                        .padding(.top, 4)
                 }
                 .padding(20)
             }
