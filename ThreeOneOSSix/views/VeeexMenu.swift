@@ -879,10 +879,25 @@ enum VeeexAim: String, CaseIterable, Identifiable, Hashable {
     case dragAntena = "drag_antena"
     case cuelloAntena = "cuello_antena"
     case pechoAntena = "pecho_antena"
+    case balas
+    case balasAntena = "balas_antena"
 
     var id: String { rawValue }
-    var hasAntenna: Bool { rawValue.hasSuffix("_antena") }
-    var packageName: String { "aim_" + rawValue }
+
+    var hasAntenna: Bool {
+        switch self {
+        case .headAntena, .dragAntena, .cuelloAntena, .pechoAntena, .balasAntena: return true
+        default: return false
+        }
+    }
+
+    var packageName: String {
+        switch self {
+        case .balas: return "balas_magicas"
+        case .balasAntena: return "balas_magicas_antena"
+        default: return "aim_" + rawValue
+        }
+    }
 
     var label: String {
         switch self {
@@ -890,20 +905,21 @@ enum VeeexAim: String, CaseIterable, Identifiable, Hashable {
         case .head, .headAntena: return "Cabeza"
         case .drag, .dragAntena: return "Drag"
         case .pecho, .pechoAntena: return "Pecho"
+        case .balas, .balasAntena: return "Balas mágicas"
         }
     }
 
     var fullLabel: String { hasAntenna ? "\(label) con antena" : label }
 
     var menuLabel: String {
-        let base: String
         switch self {
-        case .head, .headAntena: base = "Aim cabeza"
-        case .cuello, .cuelloAntena: base = "Aim cuello"
-        case .pecho, .pechoAntena: base = "Aim pecho"
-        case .drag, .dragAntena: base = "Aim drag"
+        case .head, .headAntena: return hasAntenna ? "Aim cabeza antena" : "Aim cabeza"
+        case .cuello, .cuelloAntena: return hasAntenna ? "Aim cuello antena" : "Aim cuello"
+        case .pecho, .pechoAntena: return hasAntenna ? "Aim pecho antena" : "Aim pecho"
+        case .drag, .dragAntena: return hasAntenna ? "Aim drag antena" : "Aim drag"
+        case .balas: return "Balas mágicas"
+        case .balasAntena: return "Balas mágicas antena"
         }
-        return hasAntenna ? base + " antena" : base
     }
 }
 
@@ -1122,6 +1138,25 @@ enum VeeexExport {
             count += 1
         }
         return count
+    }
+}
+
+// MARK: - Reporte
+
+enum VeeexReport {
+    static func text(lastError: String?) -> String {
+        var lines: [String] = []
+        lines.append("VEEX \(VeeexVersion.marketing) (app \(VeeexAuth.appVersion))")
+        lines.append("iOS \(AppInfo.osVersion) (\(AppInfo.osBuild)) · \(AppInfo.machineName)")
+        lines.append("motor: \(SandboxAccess.backend.displayName)")
+        lines.append("app group: \(SandboxAccess.hasAppGroup ? "sí" : "no")")
+        lines.append("soporte: \(VeeexSupport.isSupported ? "sí" : "no")")
+        lines.append("paquetes: \(VeeexExport.available.count)")
+        lines.append("activo: \(VeeexRunner.activeReceipt() != nil ? "sí" : "no")")
+        if let lastError, !lastError.isEmpty {
+            lines.append("error: \(lastError)")
+        }
+        return lines.joined(separator: "\n")
     }
 }
 
@@ -1706,7 +1741,6 @@ struct VeeexKeyView: View {
 
     private let tinta = Color.black
     private let suave = Color(white: 0.45)
-    private let linea = Color(white: 0.86)
     private let caja = Color(white: 0.96)
     private let rojo = VeeexLight.rojo
 
@@ -2075,7 +2109,7 @@ struct VeeexGamePickerView: View {
 // MARK: - Menú
 
 enum VeeexTab: String, CaseIterable, Identifiable {
-    case armas, personaje, aim, antena, balas, balasAntena
+    case armas, personaje, aim, antena
 
     var id: String { rawValue }
 
@@ -2085,8 +2119,6 @@ enum VeeexTab: String, CaseIterable, Identifiable {
         case .personaje: return "HOLOGRAMAS PERSONAJE"
         case .aim: return "AIMBOT"
         case .antena: return "AIMBOT ANTENA"
-        case .balas: return "BALAS MÁGICAS"
-        case .balasAntena: return "BALAS MÁGICAS ANTENA"
         }
     }
 
@@ -2096,16 +2128,26 @@ enum VeeexTab: String, CaseIterable, Identifiable {
         case .personaje: return "PERSONAJE"
         case .aim: return "AIMBOT"
         case .antena: return "ANTENA"
-        case .balas: return "BALAS"
-        case .balasAntena: return "BALAS ANT."
         }
     }
 
     var subtitle: String {
         switch self {
         case .armas, .personaje: return "uno a la vez"
-        case .aim, .balas: return "solo uno a la vez"
-        case .antena, .balasAntena: return "reemplaza al anterior"
+        case .aim: return "solo uno a la vez"
+        case .antena: return "reemplaza al anterior"
+        }
+    }
+}
+
+enum VeeexStage: Int, CaseIterable {
+    case leyendo, restaurando, copiando
+
+    var text: String {
+        switch self {
+        case .leyendo: return "Leyendo paquete"
+        case .restaurando: return "Restaurando anterior"
+        case .copiando: return "Copiando archivos"
         }
     }
 }
@@ -2137,6 +2179,8 @@ struct VeeexMenuView: View {
 
     @State private var loading = true
     @State private var loadError: String?
+    @State private var stage: VeeexStage?
+    @State private var copied = false
 
     private var aim: VeeexAim? { VeeexAim(rawValue: aimRaw) }
 
@@ -2157,27 +2201,9 @@ struct VeeexMenuView: View {
     private var pjNames: [String] { holosFor(VeeexCatalog.pjPrefix) }
 
     private func aims(antena: Bool) -> [VeeexAim] {
-        let order: [VeeexAim] = antena
-            ? [.headAntena, .cuelloAntena, .pechoAntena, .dragAntena]
-            : [.head, .cuello, .pecho, .drag]
-        return order.filter { VeeexComposer.has($0.packageName) }
-    }
-
-    private func balas(antena: Bool) -> [VeeexAim] {
-        _ = antena
-        return []
-    }
-
-    private var availableTabs: [VeeexTab] {
-        VeeexTab.allCases.filter { item in
-            switch item {
-            case .armas, .personaje: return true
-            case .aim: return !aims(antena: false).isEmpty
-            case .antena: return !aims(antena: true).isEmpty
-            case .balas: return !balas(antena: false).isEmpty
-            case .balasAntena: return !balas(antena: true).isEmpty
-            }
-        }
+        antena
+            ? [.headAntena, .cuelloAntena, .pechoAntena, .dragAntena, .balasAntena]
+            : [.head, .cuello, .pecho, .drag, .balas]
     }
 
     var body: some View {
@@ -2197,6 +2223,7 @@ struct VeeexMenuView: View {
                     header
                     profileCard
                     statusBar
+                    engineCard
 
                     if let loadError {
                         errorCard(loadError)
@@ -2226,21 +2253,13 @@ struct VeeexMenuView: View {
                                     }
                                 }
                             case .aim:
-                                if aims(antena: false).isEmpty { emptyRow } else {
-                                    ForEach(aims(antena: false)) { option in
-                                        aimRow(option)
-                                    }
+                                ForEach(aims(antena: false)) { option in
+                                    aimRow(option)
                                 }
                             case .antena:
-                                if aims(antena: true).isEmpty { emptyRow } else {
-                                    ForEach(aims(antena: true)) { option in
-                                        aimRow(option)
-                                    }
+                                ForEach(aims(antena: true)) { option in
+                                    aimRow(option)
                                 }
-                            case .balas:
-                                emptyRow
-                            case .balasAntena:
-                                emptyRow
                             }
                         }
 
@@ -2286,7 +2305,7 @@ struct VeeexMenuView: View {
                 if showDone { doneBadge }
             }
             .overlay {
-                if loading { loadingCover }
+                if let stage { stageCover(stage) }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { dock }
             .onAppear { Task { await loadPackages() } }
@@ -2396,6 +2415,92 @@ struct VeeexMenuView: View {
         }
     }
 
+    private var engineCard: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "cpu")
+                    .font(.system(size: 11))
+                    .foregroundStyle(VeeexLight.tinta)
+                Text("MOTOR")
+                    .font(.system(size: 9, weight: .black))
+                    .tracking(1.2)
+                    .foregroundStyle(VeeexLight.suave)
+                Spacer()
+                Text(SandboxAccess.backend.displayName)
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(SandboxAccess.backend == .unsupported ? VeeexLight.bad : VeeexLight.tinta)
+                Text("·")
+                    .foregroundStyle(VeeexLight.tenue)
+                Text(SandboxAccess.hasAppGroup ? "grupo sí" : "grupo no")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(SandboxAccess.hasAppGroup ? VeeexLight.tinta : VeeexLight.bad)
+            }
+
+            Button {
+                UIPasteboard.general.string = VeeexReport.text(lastError: errorText ?? loadError)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                copied = true
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_400_000_000)
+                    copied = false
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 10))
+                    Text(copied ? "COPIADO" : "COPIAR REPORTE")
+                        .font(.system(size: 9, weight: .black))
+                        .tracking(1.1)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
+                .background(VeeexLight.cajaAlta)
+                .foregroundStyle(VeeexLight.tinta)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(VeeexLight.caja)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(VeeexLight.linea, lineWidth: 1)
+        )
+    }
+
+    private func stageCover(_ current: VeeexStage) -> some View {
+        ZStack {
+            Color.white.opacity(0.80).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 11) {
+                ForEach(VeeexStage.allCases, id: \.rawValue) { item in
+                    HStack(spacing: 8) {
+                        Image(systemName: item.rawValue < current.rawValue
+                              ? "checkmark.circle.fill"
+                              : (item == current ? "circle.dotted" : "circle"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(item.rawValue <= current.rawValue ? VeeexLight.rojo : VeeexLight.tenue)
+                        Text(item.text)
+                            .font(.system(size: 11, weight: item == current ? .bold : .medium))
+                            .foregroundStyle(item.rawValue <= current.rawValue ? VeeexLight.tinta : VeeexLight.tenue)
+                        Spacer()
+                    }
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 18)
+            .frame(width: 250)
+            .background(VeeexLight.caja)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(VeeexLight.rojo.opacity(0.35), lineWidth: 1)
+            )
+        }
+    }
+
     private var loadingCover: some View {
         ZStack {
             Color.white.opacity(0.72).ignoresSafeArea()
@@ -2475,9 +2580,6 @@ struct VeeexMenuView: View {
                     loadError = "Sesión: " + reply.message
                     loading = false
                     applied = VeeexRunner.activeReceipt() != nil
-                    if !availableTabs.contains(tab) {
-                        tab = availableTabs.first ?? .armas
-                    }
                     return
                 }
                 try await VeeexPackages.sync(tier: .premium)
@@ -2488,9 +2590,6 @@ struct VeeexMenuView: View {
 
         loading = false
         applied = VeeexRunner.activeReceipt() != nil
-        if !availableTabs.contains(tab) {
-            tab = availableTabs.first ?? .armas
-        }
         if loadError == nil {
             Task.detached(priority: .utility) { VeeexComposer.prewarm() }
         }
@@ -2554,7 +2653,7 @@ struct VeeexMenuView: View {
 
     private var tabBar: some View {
         HStack(spacing: 4) {
-            ForEach(availableTabs) { item in
+            ForEach(VeeexTab.allCases) { item in
                 Button {
                     withAnimation(.easeOut(duration: 0.18)) { tab = item }
                     UISelectionFeedbackGenerator().selectionChanged()
@@ -2663,6 +2762,7 @@ struct VeeexMenuView: View {
 
     private func aimRow(_ option: VeeexAim) -> some View {
         let active = aim == option
+        let missing = !VeeexComposer.has(option.packageName)
         return Button {
             requestAim(option)
         } label: {
@@ -2674,6 +2774,12 @@ struct VeeexMenuView: View {
                     .font(.system(size: 14, weight: active ? .bold : .medium))
                     .foregroundStyle(VeeexLight.tinta)
                 Spacer()
+                if missing {
+                    Text("PRONTO")
+                        .font(.system(size: 8, weight: .heavy))
+                        .tracking(1)
+                        .foregroundStyle(VeeexLight.tenue)
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 9)
@@ -2684,6 +2790,8 @@ struct VeeexMenuView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .opacity(missing ? 0.55 : 1)
+        .disabled(missing)
     }
 
     private func holoRow(_ packageName: String, _ label: String, weapon: Bool) -> some View {
@@ -2809,26 +2917,36 @@ struct VeeexMenuView: View {
             }
         }
 
+        stage = .leyendo
+        try? await Task.sleep(nanoseconds: 120_000_000)
+
         do {
             if hasSelection {
                 let a = aim
                 let h = holos
                 let g = game
+                stage = .restaurando
                 try await Task.detached(priority: .userInitiated) {
                     try VeeexRunner.apply(aim: a, holos: h, game: g)
                 }.value
+                stage = .copiando
+                try? await Task.sleep(nanoseconds: 260_000_000)
+                stage = nil
                 applied = true
                 VeeexSound.play(removing ? "voz_desactivado" : "voz_activado", fallback: false)
                 flashDone()
             } else {
+                stage = .restaurando
                 try await Task.detached(priority: .userInitiated) {
                     try VeeexRunner.restoreActive()
                 }.value
+                stage = nil
                 applied = VeeexRunner.activeReceipt() != nil
                 VeeexSound.play("voz_desactivado", fallback: false)
             }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
+            stage = nil
             errorText = error.localizedDescription
             applied = VeeexRunner.activeReceipt() != nil
         }
@@ -2954,6 +3072,7 @@ struct VeeexSettingsView: View {
     @State private var paused = false
     @State private var showExport = false
     @State private var showLogs = false
+    @State private var copiedKey = false
 
     var body: some View {
         NavigationStack {
@@ -2973,11 +3092,27 @@ struct VeeexSettingsView: View {
                     .padding(.bottom, 2)
 
                     row(icon: "key.fill", title: "KEY") {
-                        Text(storedKey)
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(VeeexLight.tinta)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
+                        Button {
+                            UIPasteboard.general.string = storedKey
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            copiedKey = true
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 1_400_000_000)
+                                copiedKey = false
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(storedKey)
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(VeeexLight.tinta)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.6)
+                                Image(systemName: copiedKey ? "checkmark" : "doc.on.doc")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(VeeexLight.rojo)
+                            }
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     row(icon: "clock.fill", title: "TIEMPO RESTANTE") {
@@ -2993,6 +3128,12 @@ struct VeeexSettingsView: View {
                     row(icon: "iphone", title: "iOS") {
                         Text(VeeexSupport.currentText)
                             .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(VeeexLight.tinta)
+                    }
+
+                    row(icon: "cpu", title: "MOTOR") {
+                        Text(SandboxAccess.backend.displayName)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
                             .foregroundStyle(VeeexLight.tinta)
                     }
 
