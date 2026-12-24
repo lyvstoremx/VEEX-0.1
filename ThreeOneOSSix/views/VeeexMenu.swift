@@ -651,7 +651,8 @@ enum VeeexTier: String, CaseIterable, Identifiable {
     var aimNames: [String] { VeeexAim.allCases.map(\.packageName) }
 
     var holoNames: [String] {
-        (1...5).map { "hologramaar\($0)" } + (1...5).map { "holo_pj_\($0)" }
+        (1...VeeexCatalog.holoCount).map { "hologramaar\($0)" }
+            + (1...VeeexCatalog.holoCount).map { "holo_pj_\($0)" }
     }
 }
 
@@ -946,13 +947,14 @@ enum VeeexAim: String, CaseIterable, Identifiable, Hashable {
 enum VeeexCatalog {
     static let weaponPrefix = "hologramaar"
     static let pjPrefix = "holo_pj_"
+    static let holoCount = 4
 
     static func name(_ prefix: String, _ number: Int) -> String {
         prefix == weaponPrefix ? "\(weaponPrefix)\(number)" : "\(pjPrefix)\(number)"
     }
 
     static func asset(weapon: Bool, _ number: Int) -> String {
-        weapon ? "holo_ar\(number)" : "holo_pj\(number)"
+        weapon ? "holo.ar\(number)" : "holo.pj\(number)"
     }
 
     static func isWeapon(_ packageName: String) -> Bool {
@@ -2678,7 +2680,7 @@ struct VeeexMenuView: View {
                 columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
                 spacing: 14
             ) {
-                ForEach(1...5, id: \.self) { number in
+                ForEach(1...VeeexCatalog.holoCount, id: \.self) { number in
                     let name = VeeexCatalog.name(
                         weapon ? VeeexCatalog.weaponPrefix : VeeexCatalog.pjPrefix,
                         number
