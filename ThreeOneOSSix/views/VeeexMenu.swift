@@ -1274,7 +1274,7 @@ struct VeeexSkeleton: View {
     }
 }
 
-// MARK: - Tarjeta de holograma
+// MARK: - Fila de holograma
 
 struct VeeexHoloTile: View {
     let number: Int
@@ -1290,75 +1290,83 @@ struct VeeexHoloTile: View {
     }
 
     private var sinFoto: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 3) {
             Image(systemName: "sparkles")
-                .font(.system(size: 24, weight: .light))
+                .font(.system(size: 15, weight: .light))
                 .foregroundStyle(VeeexLight.tenue)
             Text("SIN FOTO")
-                .font(.system(size: 8, weight: .heavy))
-                .tracking(1.2)
+                .font(.system(size: 6, weight: .heavy))
+                .tracking(0.6)
                 .foregroundStyle(VeeexLight.tenue)
         }
     }
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(VeeexLight.cajaAlta)
+        HStack(spacing: 11) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(VeeexLight.cajaAlta)
 
-                    if let foto {
-                        Image(uiImage: foto)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        AsyncImage(url: remota) { fase in
-                            if let img = fase.image {
-                                img.resizable().scaledToFill()
-                            } else if fase.error != nil {
-                                sinFoto
-                            } else {
-                                ProgressView().tint(VeeexLight.tenue)
-                            }
+                if let foto {
+                    Image(uiImage: foto)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(4)
+                } else {
+                    AsyncImage(url: remota) { fase in
+                        if let img = fase.image {
+                            img.resizable().scaledToFit().padding(4)
+                        } else if fase.error != nil {
+                            sinFoto
+                        } else {
+                            ProgressView().tint(VeeexLight.tenue)
                         }
                     }
-
-                    if active {
-                        VStack {
-                            HStack {
-                                Spacer()
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 19))
-                                    .foregroundStyle(.white, VeeexLight.rojo)
-                                    .padding(7)
-                            }
-                            Spacer()
-                        }
-                    }
-                }
-                .aspectRatio(1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(active ? VeeexLight.rojo : VeeexLight.linea, lineWidth: active ? 2 : 1)
-                )
-
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(active ? VeeexLight.rojo : VeeexLight.tenue)
-                        .frame(width: 5, height: 5)
-                    Text("HOLOGRAMA \(number)")
-                        .font(.system(size: 9, weight: .heavy))
-                        .tracking(0.9)
-                        .foregroundStyle(active ? VeeexLight.rojo : VeeexLight.suave)
-                    Spacer()
                 }
             }
+            .frame(width: 68, height: 68)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(active ? VeeexLight.rojo : VeeexLight.linea, lineWidth: active ? 2 : 1)
+            )
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("HOLOGRAMA \(number)")
+                    .font(.system(size: 13, weight: .black))
+                    .tracking(0.6)
+                    .foregroundStyle(VeeexLight.tinta)
+                Text(missing ? "Todavía no está" : (active ? "Puesto en el arma" : "Listo para activar"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(active ? VeeexLight.rojo : VeeexLight.suave)
+            }
+
+            Spacer(minLength: 6)
+
+            Button(action: onTap) {
+                Text(active ? "QUITAR" : "ACTIVAR")
+                    .font(.system(size: 10, weight: .black))
+                    .tracking(0.8)
+                    .foregroundStyle(active ? VeeexLight.rojo : .white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(active ? VeeexLight.cajaAlta : VeeexLight.rojo)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(missing)
         }
-        .buttonStyle(.plain)
-        .opacity(missing ? 0.45 : 1)
-        .disabled(missing)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(active ? VeeexLight.rojoSuave : VeeexLight.hueso)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(active ? VeeexLight.rojo.opacity(0.55) : VeeexLight.linea, lineWidth: 1)
+        )
+        .opacity(missing ? 0.5 : 1)
     }
 }
 
@@ -2656,9 +2664,9 @@ struct VeeexMenuView: View {
 
                 switch item {
                 case .armas:
-                    holoGrid(weapon: true)
+                    holoList(weapon: true)
                 case .personaje:
-                    holoGrid(weapon: false)
+                    holoList(weapon: false)
                 case .aim:
                     aimList(antena: false)
                 case .antena:
@@ -2686,16 +2694,13 @@ struct VeeexMenuView: View {
         }
     }
 
-    private func holoGrid(weapon: Bool) -> some View {
+    private func holoList(weapon: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Solo uno a la vez. Toca otro para cambiar.")
+            Text("Solo uno a la vez. Usa su botón para activarlo.")
                 .font(.system(size: 10))
                 .foregroundStyle(VeeexLight.suave)
 
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
-                spacing: 14
-            ) {
+            VStack(spacing: 8) {
                 ForEach(1...VeeexCatalog.holoCount, id: \.self) { number in
                     let name = VeeexCatalog.name(
                         weapon ? VeeexCatalog.weaponPrefix : VeeexCatalog.pjPrefix,
