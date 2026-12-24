@@ -1653,7 +1653,7 @@ struct VeeexManualView: View {
                         pasos: aimbot
                     )
 
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 7) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.system(size: 12))
@@ -1663,10 +1663,25 @@ struct VeeexManualView: View {
                                 .tracking(1.6)
                                 .foregroundStyle(VeeexLight.rojo)
                         }
+
                         Text("Si el parche se activa con el juego abierto, o en otro orden, puede no aplicarse o aplicar a medias. No nos hacemos responsables de ningún tipo de baneo.")
                             .font(.system(size: 11))
                             .foregroundStyle(VeeexLight.tinta)
                             .fixedSize(horizontal: false, vertical: true)
+
+                        Rectangle()
+                            .fill(VeeexLight.rojo.opacity(0.35))
+                            .frame(height: 1)
+
+                        HStack(alignment: .top, spacing: 7) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(VeeexLight.rojo)
+                            Text("Si al abrir el juego te sale que hay un parche de carga, por ejemplo de 3.4 MB, espera a que termine de descargar y cargar, cierra la pestaña y vuelve a entrar.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(VeeexLight.tinta)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
