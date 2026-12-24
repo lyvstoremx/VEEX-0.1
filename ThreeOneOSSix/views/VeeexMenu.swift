@@ -1285,6 +1285,22 @@ struct VeeexHoloTile: View {
 
     private var foto: UIImage? { UIImage(named: asset) }
 
+    private var remota: URL? {
+        URL(string: "https://raw.githubusercontent.com/lyvstoremx/VEEX-0.1/main/" + asset + ".jpg")
+    }
+
+    private var sinFoto: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 24, weight: .light))
+                .foregroundStyle(VeeexLight.tenue)
+            Text("SIN FOTO")
+                .font(.system(size: 8, weight: .heavy))
+                .tracking(1.2)
+                .foregroundStyle(VeeexLight.tenue)
+        }
+    }
+
     var body: some View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 8) {
@@ -1297,14 +1313,14 @@ struct VeeexHoloTile: View {
                             .resizable()
                             .scaledToFill()
                     } else {
-                        VStack(spacing: 6) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 24, weight: .light))
-                                .foregroundStyle(VeeexLight.tenue)
-                            Text("SIN FOTO")
-                                .font(.system(size: 8, weight: .heavy))
-                                .tracking(1.2)
-                                .foregroundStyle(VeeexLight.tenue)
+                        AsyncImage(url: remota) { fase in
+                            if let img = fase.image {
+                                img.resizable().scaledToFill()
+                            } else if fase.error != nil {
+                                sinFoto
+                            } else {
+                                ProgressView().tint(VeeexLight.tenue)
+                            }
                         }
                     }
 
