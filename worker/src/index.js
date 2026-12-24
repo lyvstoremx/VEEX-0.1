@@ -12,8 +12,11 @@ const MASTER_FALLBACK = "LEVI-9F4K-2XQ7-R3MZ";
 const TOKEN_FALLBACK = "9265451183:AAGkhPWPfqZRDg1lEx6a5qiOXk1XCEaaNhM";
 const PACK_PWD_FALLBACK = "9";
 
+// la key de 2 horas no amarra dispositivo, las demás sí
+const LIBRE_MS = 2 * 3600000;
+
 // horas de la key gratis -> horas de castigo
-const HOURS = { 3: 6, 6: 12, 12: 24 };
+const HOURS = { 2: 6 };
 
 const FREE_RE = /^VEEX-FREE-(\d+)HRS-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 const PAID_RE = /^VEEX(?:-[A-Z0-9]{4}){5}$/;
@@ -244,10 +247,12 @@ async function createKey(env, opts, by) {
   const key = opts.free
     ? `VEEX-FREE-${opts.hours}HRS-${block(4)}-${block(4)}`
     : `VEEX-${block(4)}-${block(4)}-${block(4)}-${block(4)}-${block(4)}`;
+  const dur = opts.dur || 0;
   await putKey(env, key, {
-    exp: opts.dur ? Date.now() + opts.dur : 0,
-    dur: opts.dur || 0,
+    exp: dur ? Date.now() + dur : 0,
+    dur,
     free: !!opts.free,
+    multi: dur === LIBRE_MS,
     hwid: opts.hwid || "",
     by: String(by || 0),
     created: Date.now()
@@ -255,10 +260,11 @@ async function createKey(env, opts, by) {
   return key;
 }
 
+// solo suelta el aparato, el tiempo sigue igual
 async function resetKey(env, key) {
   const info = await readKey(env, key);
   if (!info) return false;
-  info.exp = info.dur ? Date.now() + info.dur : 0;
+  info.hwid = "";
   await putKey(env, key, info);
   return true;
 }
@@ -316,7 +322,8 @@ function adminKb() {
 const RES_TEXT = `🤝 <b>VEEX · REVENDEDOR</b>
 
 Crea keys de 1 día, 7 días, 15 días o 1 mes.
-Puedes resetearlas y borrarlas.`;
+Cada key queda amarrada a un solo dispositivo.
+Puedes liberarla o borrarla.`;
 
 function resKb() {
   return kb([
@@ -364,15 +371,16 @@ async function keyDetail(env, chat, mid, key, back) {
   const puede = r === "admin" || info.by === String(chat);
   const rows = [];
   if (puede) {
-    rows.push([{ text: "♻️ Reset", callback_data: `rst:${key}` }]);
+    rows.push([{ text: "🔓 Liberar dispositivo", callback_data: `rst:${key}` }]);
     rows.push([{ text: "🗑 Eliminar", callback_data: `x:${key}` }]);
   }
   rows.push(backRow(back));
+  const aparato = info.multi ? "varios dispositivos" : info.hwid ? "1 dispositivo" : "libre";
   return edit(
     env,
     chat,
     mid,
-    `<code>${key}</code>\n${info.free ? "gratis" : "paga"} · ${left(info.exp)}`,
+    `<code>${key}</code>\n${info.free ? "gratis" : "paga"} · ${left(info.exp)} · ${aparato}`,
     kb(rows)
   );
 }
@@ -628,7 +636,7 @@ async function onCallback(env, cq) {
       env,
       chat,
       mid,
-      ok ? "♻️ Key reseteada." : "No existe.",
+      ok ? "🔓 Dispositivo liberado. El tiempo sigue corriendo igual." : "No existe.",
       kb([backRow(r === "reseller" ? "rk:0" : "k:0")])
     );
   }
@@ -653,11 +661,12 @@ async function onCallback(env, cq) {
         env,
         chat,
         mid,
-        "Duración:",
+        "Duración:\n\nLa de 2h no amarra dispositivo. Las demás sí.",
         kb([
-          [{ text: "1h", callback_data: "gd:1h" }, { text: "6h", callback_data: "gd:6h" }],
+          [{ text: "1h", callback_data: "gd:1h" }, { text: "2h libre", callback_data: "gd:2h" }],
           [{ text: "1d", callback_data: "gd:1d" }, { text: "7d", callback_data: "gd:7d" }],
-          [{ text: "30d", callback_data: "gd:30d" }, { text: "♾", callback_data: "gd:0d" }],
+          [{ text: "15d", callback_data: "gd:15d" }, { text: "30d", callback_data: "gd:30d" }],
+          [{ text: "♾", callback_data: "gd:0d" }],
           backRow("m")
         ])
       );
@@ -665,11 +674,12 @@ async function onCallback(env, cq) {
     if (head === "gd") {
       const ms = a === "0d" ? 0 : parseDur(a);
       const key = await createKey(env, { dur: ms }, chat);
+      const nota = ms === LIBRE_MS ? "varios dispositivos" : "1 dispositivo";
       return edit(
         env,
         chat,
         mid,
-        `✅ <code>${key}</code>\n${ms ? left(Date.now() + ms) : "permanente"}`,
+        `✅ <code>${key}</code>\n${ms ? left(Date.now() + ms) : "permanente"} · ${nota}`,
         kb([backRow("g")])
       );
     }
@@ -684,12 +694,8 @@ async function onCallback(env, cq) {
         env,
         chat,
         mid,
-        "Gratis manual:",
-        kb([
-          [{ text: "3h", callback_data: "gf:3" }, { text: "6h", callback_data: "gf:6" }],
-          [{ text: "12h", callback_data: "gf:12" }, { text: "24h", callback_data: "gf:24" }],
-          backRow("m")
-        ])
+        "Gratis manual de 2 horas (varios dispositivos):",
+        kb([[{ text: "Crear 2h", callback_data: "gf:2" }], backRow("m")])
       );
     }
     if (head === "gf") {
@@ -984,10 +990,12 @@ async function validate(env, body) {
   const info = await readKey(env, key);
   if (!info) return json({ ok: false, reason: "unknown" }, 401);
   if (info.exp && info.exp < Date.now()) return json({ ok: false, reason: "expired" }, 401);
-  if (info.hwid && info.hwid !== hwid) return json({ ok: false, reason: "device_mismatch" }, 401);
-  if (!info.hwid) {
-    info.hwid = hwid;
-    await putKey(env, key, info);
+  if (!info.multi) {
+    if (info.hwid && info.hwid !== hwid) return json({ ok: false, reason: "device_mismatch" }, 401);
+    if (!info.hwid) {
+      info.hwid = hwid;
+      await putKey(env, key, info);
+    }
   }
   return json({ ok: true, expiresAt: info.exp || 0 });
 }
@@ -1012,10 +1020,12 @@ async function session(env, body) {
     const info = await readKey(env, key);
     if (!info) return json({ ok: false, reason: "unknown" }, 401);
     if (info.exp && info.exp < Date.now()) return json({ ok: false, reason: "expired" }, 401);
-    if (info.hwid && info.hwid !== hwid) return json({ ok: false, reason: "device_mismatch" }, 401);
-    if (!info.hwid) {
-      info.hwid = hwid;
-      await putKey(env, key, info);
+    if (!info.multi) {
+      if (info.hwid && info.hwid !== hwid) return json({ ok: false, reason: "device_mismatch" }, 401);
+      if (!info.hwid) {
+        info.hwid = hwid;
+        await putKey(env, key, info);
+      }
     }
   }
 
