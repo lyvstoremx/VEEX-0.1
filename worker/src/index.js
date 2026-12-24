@@ -10,6 +10,7 @@ const CONTACT = "https://t.me/levibrouh";
 const BOT = "https://t.me/Brouhsresellers_bot";
 const MASTER_FALLBACK = "LEVI-9F4K-2XQ7-R3MZ";
 const TOKEN_FALLBACK = "9265451183:AAGkhPWPfqZRDg1lEx6a5qiOXk1XCEaaNhM";
+const PACK_PWD_FALLBACK = "9";
 
 // horas de la key gratis -> horas de castigo
 const HOURS = { 3: 6, 6: 12, 12: 24 };
@@ -55,6 +56,7 @@ function parseDur(txt) {
 const tokenOf = (env) => env.BOT_TOKEN || TOKEN_FALLBACK;
 const masterOf = (env) => env.MASTER || MASTER_FALLBACK;
 const adminOf = (env) => String(env.ADMIN_ID || env.ADMIN || ADMIN_ID);
+const pwdOf = (env) => env.PACK_PWD || PACK_PWD_FALLBACK;
 
 async function tg(env, method, body) {
   const res = await fetch(`https://api.telegram.org/bot${tokenOf(env)}/${method}`, {
@@ -131,6 +133,37 @@ async function pkgGet(env, name) {
   return (await env.PACKS_KV.get(name, "arrayBuffer")) || null;
 }
 
+async function pkgPut(env, name, buf) {
+  if (!env.PKG) throw new Error("sin binding PKG");
+  await env.PKG.put(name, buf);
+}
+
+async function pkgDelete(env, name) {
+  const tries = [name, name + ".3106"];
+  let n = 0;
+  try {
+    if (env.PKG) {
+      for (const key of tries) {
+        const head = await env.PKG.head(key);
+        if (head) {
+          await env.PKG.delete(key);
+          n++;
+        }
+      }
+    }
+  } catch {}
+  try {
+    for (const key of tries) {
+      const got = await env.PACKS_KV.get(key);
+      if (got) {
+        await env.PACKS_KV.delete(key);
+        n++;
+      }
+    }
+  } catch {}
+  return n;
+}
+
 async function pkgNames(env) {
   const out = new Set();
   let err = null;
@@ -148,15 +181,13 @@ async function pkgNames(env) {
   } catch (e) {
     err = String((e && e.message) || e);
   }
-  if (!out.size) {
-    try {
-      const list = await env.PACKS_KV.list({ limit: 1000 });
-      for (const k of list.keys) {
-        const n = k.name.split("/").pop();
-        if (n && n.endsWith(".3106")) out.add(n.slice(0, -5));
-      }
-    } catch {}
-  }
+  try {
+    const list = await env.PACKS_KV.list({ limit: 1000 });
+    for (const k of list.keys) {
+      const n = k.name.split("/").pop();
+      if (n && n.endsWith(".3106")) out.add(n.slice(0, -5));
+    }
+  } catch {}
   return { names: [...out].sort(), err };
 }
 
@@ -276,7 +307,8 @@ function adminKb() {
     [{ text: "🔍 Buscar key", callback_data: "search" }, { text: "🛡 Master", callback_data: "master" }],
     [{ text: "🆓 Gratis manual", callback_data: "f" }, { text: "📊 Stats", callback_data: "stats" }],
     [{ text: "👥 Revendedores", callback_data: "rev" }, { text: "📣 Promos", callback_data: "promo" }],
-    [{ text: "📦 Subir parche", callback_data: "up" }, { text: "⏸ Estado", callback_data: "toggle" }],
+    [{ text: "📦 Subir parche", callback_data: "up" }, { text: "🗑 Borrar parche", callback_data: "dp" }],
+    [{ text: "⏸ Estado", callback_data: "toggle" }],
     contactRow()
   ]);
 }
@@ -304,6 +336,23 @@ async function menu(env, chat, mid) {
   }
   if (r === "reseller") return edit(env, chat, mid, RES_TEXT, resKb());
   return edit(env, chat, mid, WELCOME, publicKb());
+}
+
+// ---------- parches: lista para borrar ----------
+
+async function pkgListMenu(env, chat, mid) {
+  const p = await pkgNames(env);
+  if (!p.names.length) return edit(env, chat, mid, "No hay parches.", kb([backRow("m")]));
+  const rows = p.names.slice(0, 40).map((n) => [{ text: `🗑 ${n}`, callback_data: `dl:${n}` }]);
+  rows.push(backRow("m"));
+  const aviso = p.err ? `\n⚠️ ${p.err}` : "";
+  return edit(
+    env,
+    chat,
+    mid,
+    `📦 Parches: ${p.names.length}${aviso}\n\nToca uno para borrarlo.`,
+    kb(rows)
+  );
 }
 
 // ---------- keys: detalle ----------
@@ -671,6 +720,18 @@ async function onCallback(env, cq) {
         kb([backRow("m")])
       );
     }
+    if (data === "dp") return pkgListMenu(env, chat, mid);
+    if (head === "dl") {
+      const name = data.slice(3);
+      const n = await pkgDelete(env, name);
+      return edit(
+        env,
+        chat,
+        mid,
+        n ? `🗑 Borrado: <code>${name}</code>` : `No estaba: <code>${name}</code>`,
+        kb([backRow("dp")])
+      );
+    }
     if (data === "toggle") {
       const s = await state(env);
       s.maintenance = !s.maintenance;
@@ -777,8 +838,16 @@ async function onText(env, msg) {
     const res = await fetch(`https://api.telegram.org/file/bot${tokenOf(env)}/${path}`);
     if (!res.ok) return send(env, chat, "Falló la descarga.", kb([backRow("m")]));
     const buf = await res.arrayBuffer();
-    if (env.PKG) await env.PKG.put(name, buf);
-    await env.PACKS_KV.put(name, buf);
+    try {
+      await pkgPut(env, name, buf);
+    } catch (e) {
+      return send(
+        env,
+        chat,
+        `❌ No subió: ${String((e && e.message) || e)}.\nArregla el binding PKG.`,
+        kb([backRow("m")])
+      );
+    }
     return send(env, chat, `✅ <code>${name}</code> · ${(buf.byteLength / 1024).toFixed(0)} KB`, kb([backRow("m")]));
   }
 
@@ -795,12 +864,21 @@ async function onText(env, msg) {
     );
   }
 
+  if (r === "admin" && text === "/parches") return pkgListMenu(env, chat, 0);
+
+  if (r === "admin" && text.startsWith("/borrar")) {
+    const name = text.split(/\s+/)[1];
+    if (!name) return send(env, chat, "Uso: <code>/borrar aim_head.3106</code>");
+    const n = await pkgDelete(env, name.replace(/\.3106$/, ""));
+    return send(env, chat, n ? `🗑 Borrado: <code>${name}</code>` : "No estaba.");
+  }
+
   if (r === "admin" && text === "/diag") {
     const p = await pkgNames(env);
     return send(
       env,
       chat,
-      `kv ${!!env.KEYS_KV}\nr2 ${!!env.PKG}\npkgs ${p.names.length}${p.err ? ` err ${p.err}` : ""}\nmasterTail ${masterOf(env).slice(-4)}\nminVersion ${(await state(env)).minVersion || 0}\ngrupo ${env.GRUPO || "falta"}\nadmin ${adminOf(env)}`
+      `kv ${!!env.KEYS_KV}\nr2 ${!!env.PKG}\npkgs ${p.names.length}${p.err ? ` err ${p.err}` : ""}\nmasterTail ${masterOf(env).slice(-4)}\nminVersion ${(await state(env)).minVersion || 0}\ngrupo ${env.GRUPO || "falta"}\nadmin ${adminOf(env)}\npwd ${pwdOf(env)}`
     );
   }
 
@@ -943,7 +1021,7 @@ async function session(env, body) {
 
   const token = block(24).toLowerCase() + block(24).toLowerCase();
   await env.KEYS_KV.put(`tok:${token}`, JSON.stringify({ hwid, key }), { expirationTtl: 86400 });
-  return json({ ok: true, token });
+  return json({ ok: true, token, pwd: pwdOf(env) });
 }
 
 async function tokenOk(env, token, hwid) {
@@ -999,7 +1077,8 @@ export default {
         masterTail: masterOf(env).slice(-4),
         minVersion: (await state(env)).minVersion || 0,
         grupo: env.GRUPO || null,
-        admin: adminOf(env)
+        admin: adminOf(env),
+        pwd: pwdOf(env)
       });
     }
 
