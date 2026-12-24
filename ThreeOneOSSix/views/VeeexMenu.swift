@@ -652,7 +652,7 @@ enum VeeexTier: String, CaseIterable, Identifiable {
 
     var holoNames: [String] {
         (1...VeeexCatalog.holoCount).map { "hologramaar\($0)" }
-            + (1...VeeexCatalog.holoCount).map { "holo_pj_\($0)" }
+            + (1...VeeexCatalog.pjCount).map { "holopj\($0)" }
     }
 }
 
@@ -946,8 +946,9 @@ enum VeeexAim: String, CaseIterable, Identifiable, Hashable {
 
 enum VeeexCatalog {
     static let weaponPrefix = "hologramaar"
-    static let pjPrefix = "holo_pj_"
+    static let pjPrefix = "holopj"
     static let holoCount = 4
+    static let pjCount = 2
 
     static func name(_ prefix: String, _ number: Int) -> String {
         prefix == weaponPrefix ? "\(weaponPrefix)\(number)" : "\(pjPrefix)\(number)"
@@ -1669,6 +1670,11 @@ struct VeeexManualView: View {
                             .foregroundStyle(VeeexLight.tinta)
                             .fixedSize(horizontal: false, vertical: true)
 
+                        Text("La instalación es igual con hologramas de armas que de personaje: mismos pasos y mismo orden. Solo cambia el apartado donde lo activas.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(VeeexLight.tinta)
+                            .fixedSize(horizontal: false, vertical: true)
+
                         Rectangle()
                             .fill(VeeexLight.rojo.opacity(0.35))
                             .frame(height: 1)
@@ -2334,7 +2340,7 @@ enum VeeexTab: String, CaseIterable, Identifiable {
         switch self {
         case .armas: return "Cambia el holograma del arma"
         case .personaje: return "Cambia el holograma del personaje"
-        case .aim: return "Cabeza, cuello, pecho, drag y balas"
+        case .aim: return "Cabeza, cuello, pecho y drag"
         case .antena: return "Las mismas opciones con antena"
         }
     }
@@ -2417,8 +2423,8 @@ struct VeeexMenuView: View {
 
     private func aims(antena: Bool) -> [VeeexAim] {
         antena
-            ? [.headAntena, .cuelloAntena, .pechoAntena, .dragAntena, .balasAntena]
-            : [.head, .cuello, .pecho, .drag, .balas]
+            ? [.headAntena, .cuelloAntena, .pechoAntena, .dragAntena]
+            : [.head, .cuello, .pecho, .drag]
     }
 
     var body: some View {
@@ -2716,7 +2722,7 @@ struct VeeexMenuView: View {
                 .foregroundStyle(VeeexLight.suave)
 
             VStack(spacing: 8) {
-                ForEach(1...VeeexCatalog.holoCount, id: \.self) { number in
+                ForEach(1...(weapon ? VeeexCatalog.holoCount : VeeexCatalog.pjCount), id: \.self) { number in
                     let name = VeeexCatalog.name(
                         weapon ? VeeexCatalog.weaponPrefix : VeeexCatalog.pjPrefix,
                         number
