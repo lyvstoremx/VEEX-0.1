@@ -1,5 +1,5 @@
 // VEEX · worker — gratis por dispositivo en la app, ventas y moderación en el bot
-// App: /health /diag /state /validate /session /catalog /pkg/<n> /free/status /free/issue
+// App: /health /diag /state /validate /session /catalog /foto/<n> /pkg/<n> /free/status /free/issue
 // Bot: panel admin, revendedores, anti-link, bienvenidas, promos
 
 const APP_SECRET = "VEEX-APP-K3X9";
@@ -260,13 +260,27 @@ async function createKey(env, opts, by) {
   return key;
 }
 
-// solo suelta el aparato, el tiempo sigue igual
+// solo suelta el aparato, el tiempo sigue igual.
+// borra antes de escribir para que la caché de KV no devuelva el aparato viejo.
 async function resetKey(env, key) {
-  const info = await readKey(env, key);
-  if (!info) return false;
-  info.hwid = "";
-  await putKey(env, key, info);
-  return true;
+  const nombres = [key, `k:${key}`];
+  let hit = false;
+  for (const n of nombres) {
+    const raw = await env.KEYS_KV.get(n);
+    if (!raw) continue;
+    let info = {};
+    try {
+      info = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    info.hwid = "";
+    const body = JSON.stringify(info);
+    await env.KEYS_KV.delete(n);
+    await env.KEYS_KV.put(n, body);
+    hit = true;
+  }
+  return hit;
 }
 
 // ---------- acceso ----------
@@ -722,7 +736,7 @@ async function onCallback(env, cq) {
         env,
         chat,
         mid,
-        `📦 Manda el archivo .3106 y lo subo con su nombre.\n\nAhora hay: ${p.names.length}`,
+        `📦 Manda el archivo .3106 o la foto .jpg y la subo con su nombre.\n\nAhora hay: ${p.names.length}`,
         kb([backRow("m")])
       );
     }
@@ -835,8 +849,13 @@ async function onText(env, msg) {
 
   if (r === "admin" && msg.document) {
     const name = (msg.document.file_name || "").trim();
-    if (!/^[A-Za-z0-9_\-]+\.3106$/.test(name)) {
-      return send(env, chat, "Nombre inválido. Tiene que terminar en <code>.3106</code>.", kb([backRow("m")]));
+    if (!/^[A-Za-z0-9_\-\.]+\.(3106|jpg)$/.test(name)) {
+      return send(
+        env,
+        chat,
+        "Nombre inválido. Tiene que terminar en <code>.3106</code> o <code>.jpg</code>.",
+        kb([backRow("m")])
+      );
     }
     const info = await tg(env, "getFile", { file_id: msg.document.file_id });
     const path = info?.result?.file_path;
@@ -1130,6 +1149,16 @@ export default {
       return json({ ok: true, key, hours });
     }
 
+    if (path.startsWith("/foto/")) {
+      const name = path.slice(6);
+      if (!env.PKG) return json({ ok: false, reason: "sin binding" }, 404);
+      const obj = await env.PKG.get(name);
+      if (!obj) return json({ ok: false, reason: "missing" }, 404);
+      return new Response(obj.body, {
+        headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=3600" }
+      });
+    }
+
     if (path === "/catalog") {
       const p = await pkgNames(env);
       return json({ ok: true, packs: p.names, err: p.err });
@@ -1144,7 +1173,7 @@ export default {
       const buf = await pkgGet(env, name);
       if (!buf) return json({ ok: false, reason: "missing" }, 404);
       return new Response(buf, {
-        headers: { "content-type": "application/octet-stream", "cache-control": "private, max-age=86400" }
+        headers: { "content-type": "application/octet-stream", "cache-control": "no-store" }
       });
     }
 
