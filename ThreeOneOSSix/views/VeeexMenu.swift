@@ -2621,6 +2621,35 @@ struct VeeexMenuView: View {
                 profileCard
                 statusBar
 
+                if hasSelection || applied {
+                    Button(action: clearAll) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.uturn.backward")
+                                .font(.system(size: 12, weight: .black))
+                            Text("QUITAR TODO")
+                                .font(.system(size: 12, weight: .black))
+                                .tracking(1.6)
+                            Spacer()
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 13)
+                        .frame(maxWidth: .infinity)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [VeeexLight.rojo, VeeexLight.rojo.opacity(0.72)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                        )
+                        .shadow(color: VeeexLight.rojo.opacity(0.32), radius: 12, y: 4)
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 if let loadError {
                     errorCard(loadError)
                 }
@@ -2632,24 +2661,6 @@ struct VeeexMenuView: View {
                         ForEach(VeeexTab.allCases) { item in
                             hubCard(item)
                         }
-                    }
-
-                    if hasSelection {
-                        Button(action: clearAll) {
-                            Text("QUITAR TODO")
-                                .font(.system(size: 12, weight: .black))
-                                .tracking(1.6)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
-                                .background(VeeexLight.caja)
-                                .foregroundStyle(VeeexLight.tinta)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .stroke(VeeexLight.rojo.opacity(0.4), lineWidth: 1)
-                                )
-                        }
-                        .buttonStyle(.plain)
                     }
                 }
 
@@ -2799,6 +2810,35 @@ struct VeeexMenuView: View {
                         )
                     )
                     .frame(height: 3)
+
+                if hasSelection || applied {
+                    Button(action: clearAll) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.uturn.backward")
+                                .font(.system(size: 12, weight: .black))
+                            Text("QUITAR TODO")
+                                .font(.system(size: 12, weight: .black))
+                                .tracking(1.6)
+                            Spacer()
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 13)
+                        .frame(maxWidth: .infinity)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [VeeexLight.rojo, VeeexLight.rojo.opacity(0.72)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                        )
+                        .shadow(color: VeeexLight.rojo.opacity(0.32), radius: 12, y: 4)
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 switch item {
                 case .armas:
