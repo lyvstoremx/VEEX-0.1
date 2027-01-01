@@ -18,7 +18,8 @@ const LIBRE_MS = 2 * 3600000;
 // horas de la key gratis -> horas de castigo
 const HOURS = { 2: 6 };
 
-const FREE_RE = /^VEEX-FREE-(\d+)HRS-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+// la gratis lleva los mismos bloques que la paga, solo con FREE
+const FREE_RE = /^VEEX-FREE(?:-[A-Z0-9]{4}){5}$/;
 const PAID_RE = /^VEEX(?:-[A-Z0-9]{4}){5}$/;
 
 // ---------- utilidades ----------
@@ -111,38 +112,26 @@ async function versionOk(env, v) {
 }
 
 // ---------- paquetes ----------
+// los de la gratis viven en "free/", los de la paga en la raíz.
 
-async function pkgGet(env, name) {
-  const tries = [name, name + ".3106"];
+async function pkgGet(env, name, prefix = "") {
   try {
     if (env.PKG) {
-      for (const key of tries) {
-        const obj = await env.PKG.get(key);
-        if (obj) return obj.arrayBuffer();
-      }
-      let cursor;
-      do {
-        const listed = await env.PKG.list({ cursor, limit: 1000 });
-        for (const o of listed.objects) {
-          const base = String(o.key || "").split("/").pop();
-          if (base !== name && base !== name + ".3106") continue;
-          const obj = await env.PKG.get(o.key);
-          if (obj) return obj.arrayBuffer();
-        }
-        cursor = listed.truncated ? listed.cursor : undefined;
-      } while (cursor);
+      const obj = await env.PKG.get(prefix + name + ".3106");
+      if (obj) return obj.arrayBuffer();
     }
   } catch {}
+  if (prefix) return null;
   return (await env.PACKS_KV.get(name, "arrayBuffer")) || null;
 }
 
-async function pkgPut(env, name, buf) {
+async function pkgPut(env, name, buf, prefix = "") {
   if (!env.PKG) throw new Error("sin binding PKG");
-  await env.PKG.put(name, buf);
+  await env.PKG.put(prefix + name, buf);
 }
 
-async function pkgDelete(env, name) {
-  const tries = [name, name + ".3106"];
+async function pkgDelete(env, name, prefix = "") {
+  const tries = [prefix + name, prefix + name + ".3106"];
   let n = 0;
   try {
     if (env.PKG) {
@@ -155,28 +144,32 @@ async function pkgDelete(env, name) {
       }
     }
   } catch {}
-  try {
-    for (const key of tries) {
-      const got = await env.PACKS_KV.get(key);
-      if (got) {
-        await env.PACKS_KV.delete(key);
-        n++;
+  if (!prefix) {
+    try {
+      for (const key of [name, name + ".3106"]) {
+        const got = await env.PACKS_KV.get(key);
+        if (got) {
+          await env.PACKS_KV.delete(key);
+          n++;
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
   return n;
 }
 
-async function pkgNames(env) {
+async function pkgNames(env, prefix = "") {
   const out = new Set();
   let err = null;
   try {
     if (!env.PKG) throw new Error("sin binding PKG");
     let cursor;
     do {
-      const listed = await env.PKG.list({ cursor, limit: 1000 });
+      const listed = await env.PKG.list({ cursor, limit: 1000, prefix });
       for (const o of listed.objects) {
-        const k = String(o.key || "").split("/").pop();
+        const full = String(o.key || "");
+        if (!prefix && full.includes("/")) continue;
+        const k = full.split("/").pop();
         if (k && k.endsWith(".3106")) out.add(k.slice(0, -5));
       }
       cursor = listed.truncated ? listed.cursor : undefined;
@@ -184,13 +177,15 @@ async function pkgNames(env) {
   } catch (e) {
     err = String((e && e.message) || e);
   }
-  try {
-    const list = await env.PACKS_KV.list({ limit: 1000 });
-    for (const k of list.keys) {
-      const n = k.name.split("/").pop();
-      if (n && n.endsWith(".3106")) out.add(n.slice(0, -5));
-    }
-  } catch {}
+  if (!prefix) {
+    try {
+      const list = await env.PACKS_KV.list({ limit: 1000 });
+      for (const k of list.keys) {
+        const n = k.name.split("/").pop();
+        if (n && n.endsWith(".3106")) out.add(n.slice(0, -5));
+      }
+    } catch {}
+  }
   return { names: [...out].sort(), err };
 }
 
@@ -245,7 +240,7 @@ async function allKeys(env) {
 
 async function createKey(env, opts, by) {
   const key = opts.free
-    ? `VEEX-FREE-${opts.hours}HRS-${block(4)}-${block(4)}`
+    ? `VEEX-FREE-${block(4)}-${block(4)}-${block(4)}-${block(4)}-${block(4)}`
     : `VEEX-${block(4)}-${block(4)}-${block(4)}-${block(4)}-${block(4)}`;
   const dur = opts.dur || 0;
   await putKey(env, key, {
@@ -361,17 +356,19 @@ async function menu(env, chat, mid) {
 
 // ---------- parches: lista para borrar ----------
 
-async function pkgListMenu(env, chat, mid) {
-  const p = await pkgNames(env);
-  if (!p.names.length) return edit(env, chat, mid, "No hay parches.", kb([backRow("m")]));
-  const rows = p.names.slice(0, 40).map((n) => [{ text: `🗑 ${n}`, callback_data: `dl:${n}` }]);
-  rows.push(backRow("m"));
+async function pkgListMenu(env, chat, mid, tier = "paid") {
+  const prefix = tier === "free" ? "free/" : "";
+  const p = await pkgNames(env, prefix);
+  const titulo = tier === "free" ? "🆓 GRATIS" : "💎 PAGA";
+  if (!p.names.length) return edit(env, chat, mid, `${titulo}\n\nNo hay parches.`, kb([backRow("dp")]));
+  const rows = p.names.slice(0, 40).map((n) => [{ text: `🗑 ${n}`, callback_data: `dl:${tier}:${n}` }]);
+  rows.push(backRow("dp"));
   const aviso = p.err ? `\n⚠️ ${p.err}` : "";
   return edit(
     env,
     chat,
     mid,
-    `📦 Parches: ${p.names.length}${aviso}\n\nToca uno para borrarlo.`,
+    `${titulo} · ${p.names.length}${aviso}\n\nToca uno para borrarlo.`,
     kb(rows)
   );
 }
@@ -445,8 +442,9 @@ async function stats(env) {
   }
   const res = await env.KEYS_KV.list({ limit: 1000, prefix: "res:" });
   const s = await state(env);
-  const packs = await pkgNames(env);
-  return `📊 <b>Stats</b>\n\nKeys vivas: ${vivas}\nDe esas gratis: ${gratis}\nTotal registradas: ${todas.length}\nRevendedores: ${res.keys.length}\nPaquetes: ${packs.names.length}\nminVersion: ${s.minVersion || 0}`;
+  const pagas = await pkgNames(env, "");
+  const libres = await pkgNames(env, "free/");
+  return `📊 <b>Stats</b>\n\nKeys vivas: ${vivas}\nDe esas gratis: ${gratis}\nTotal registradas: ${todas.length}\nRevendedores: ${res.keys.length}\nParches paga: ${pagas.names.length}\nParches gratis: ${libres.names.length}\nminVersion: ${s.minVersion || 0}`;
 }
 
 // ---------- revendedores ----------
@@ -708,8 +706,8 @@ async function onCallback(env, cq) {
         env,
         chat,
         mid,
-        "Gratis manual de 2 horas (varios dispositivos):",
-        kb([[{ text: "Crear 2h", callback_data: "gf:2" }], backRow("m")])
+        "Gratis manual de 1 día:",
+        kb([[{ text: "Crear 1 día", callback_data: "gf:24" }], backRow("m")])
       );
     }
     if (head === "gf") {
@@ -731,25 +729,52 @@ async function onCallback(env, cq) {
       return edit(env, chat, mid, "♻️ Dispositivo liberado.", kb([backRow("master")]));
     }
     if (data === "up") {
-      const p = await pkgNames(env);
       return edit(
         env,
         chat,
         mid,
-        `📦 Manda el archivo .3106, la foto .jpg o el video .mp4/.mov y lo subo con su nombre.\n\nAhora hay: ${p.names.length}`,
+        "¿A qué plan va el parche?",
+        kb([
+          [{ text: "🆓 GRATIS", callback_data: "up:free" }, { text: "💎 PAGA", callback_data: "up:paid" }],
+          backRow("m")
+        ])
+      );
+    }
+    if (head === "up" && (a === "free" || a === "paid")) {
+      await env.KEYS_KV.put(`sess:${chat}`, `up_${a}`, { expirationTtl: 600 });
+      const p = await pkgNames(env, a === "free" ? "free/" : "");
+      return edit(
+        env,
+        chat,
+        mid,
+        `📦 Manda el archivo .3106 para <b>${a === "free" ? "GRATIS" : "PAGA"}</b>.\n\nAhora hay: ${p.names.length}`,
         kb([backRow("m")])
       );
     }
-    if (data === "dp") return pkgListMenu(env, chat, mid);
+    if (data === "dp") {
+      return edit(
+        env,
+        chat,
+        mid,
+        "¿Qué lista borro?",
+        kb([
+          [{ text: "🆓 GRATIS", callback_data: "dp:free" }, { text: "💎 PAGA", callback_data: "dp:paid" }],
+          backRow("m")
+        ])
+      );
+    }
+    if (head === "dp" && (a === "free" || a === "paid")) return pkgListMenu(env, chat, mid, a);
     if (head === "dl") {
-      const name = data.slice(3);
-      const n = await pkgDelete(env, name);
+      const partes = data.split(":");
+      const tier = partes[1] === "free" ? "free" : "paid";
+      const name = partes.slice(2).join(":");
+      const n = await pkgDelete(env, name, tier === "free" ? "free/" : "");
       return edit(
         env,
         chat,
         mid,
         n ? `🗑 Borrado: <code>${name}</code>` : `No estaba: <code>${name}</code>`,
-        kb([backRow("dp")])
+        kb([backRow(`dp:${tier}`)])
       );
     }
     if (data === "toggle") {
@@ -857,6 +882,12 @@ async function onText(env, msg) {
         kb([backRow("m")])
       );
     }
+    const tierSess = await env.KEYS_KV.get(`sess:${chat}`);
+    const esGratis = tierSess === "up_free";
+    const prefix = esGratis ? "free/" : "";
+    if (tierSess === "up_free" || tierSess === "up_paid") {
+      await env.KEYS_KV.delete(`sess:${chat}`);
+    }
     const info = await tg(env, "getFile", { file_id: msg.document.file_id });
     const path = info?.result?.file_path;
     if (!path) return send(env, chat, "Falló la descarga.", kb([backRow("m")]));
@@ -864,7 +895,7 @@ async function onText(env, msg) {
     if (!res.ok) return send(env, chat, "Falló la descarga.", kb([backRow("m")]));
     const buf = await res.arrayBuffer();
     try {
-      await pkgPut(env, name, buf);
+      await pkgPut(env, name, buf, prefix);
     } catch (e) {
       return send(
         env,
@@ -873,7 +904,12 @@ async function onText(env, msg) {
         kb([backRow("m")])
       );
     }
-    return send(env, chat, `✅ <code>${name}</code> · ${(buf.byteLength / 1024).toFixed(0)} KB`, kb([backRow("m")]));
+    return send(
+      env,
+      chat,
+      `✅ <code>${name}</code> · ${(buf.byteLength / 1024).toFixed(0)} KB · ${esGratis ? "GRATIS" : "PAGA"}`,
+      kb([backRow("m")])
+    );
   }
 
   if (text === "/id") return send(env, chat, `<code>${chat}</code>`);
@@ -901,21 +937,35 @@ async function onText(env, msg) {
     );
   }
 
-  if (r === "admin" && text === "/parches") return pkgListMenu(env, chat, 0);
+  if (r === "admin" && text === "/parches") {
+    return edit(
+      env,
+      chat,
+      0,
+      "¿Qué lista?",
+      kb([
+        [{ text: "🆓 GRATIS", callback_data: "dp:free" }, { text: "💎 PAGA", callback_data: "dp:paid" }],
+        backRow("m")
+      ])
+    );
+  }
 
   if (r === "admin" && text.startsWith("/borrar")) {
-    const name = text.split(/\s+/)[1];
-    if (!name) return send(env, chat, "Uso: <code>/borrar aim_head.3106</code>");
-    const n = await pkgDelete(env, name.replace(/\.3106$/, ""));
+    const partes = text.split(/\s+/);
+    const tier = partes[1] === "free" ? "free" : "paid";
+    const name = partes[1] === "free" ? partes[2] : partes[1];
+    if (!name) return send(env, chat, "Uso: <code>/borrar aim_head.3106</code> o <code>/borrar free aim_head.3106</code>");
+    const n = await pkgDelete(env, name.replace(/\.3106$/, ""), tier === "free" ? "free/" : "");
     return send(env, chat, n ? `🗑 Borrado: <code>${name}</code>` : "No estaba.");
   }
 
   if (r === "admin" && text === "/diag") {
-    const p = await pkgNames(env);
+    const p = await pkgNames(env, "");
+    const f = await pkgNames(env, "free/");
     return send(
       env,
       chat,
-      `kv ${!!env.KEYS_KV}\nr2 ${!!env.PKG}\npkgs ${p.names.length}${p.err ? ` err ${p.err}` : ""}\nmasterTail ${masterOf(env).slice(-4)}\nminVersion ${(await state(env)).minVersion || 0}\ngrupo ${env.GRUPO || "falta"}\nadmin ${adminOf(env)}\npwd ${pwdOf(env)}`
+      `kv ${!!env.KEYS_KV}\nr2 ${!!env.PKG}\npkgs ${p.names.length}${p.err ? ` err ${p.err}` : ""}\nfree ${f.names.length}\nmasterTail ${masterOf(env).slice(-4)}\nminVersion ${(await state(env)).minVersion || 0}\ngrupo ${env.GRUPO || "falta"}\nadmin ${adminOf(env)}\npwd ${pwdOf(env)}`
     );
   }
 
@@ -1065,14 +1115,15 @@ async function session(env, body) {
   return json({ ok: true, token, pwd: pwdOf(env) });
 }
 
-async function tokenOk(env, token, hwid) {
-  if (!token || !hwid) return false;
+async function tokenInfo(env, token, hwid) {
+  if (!token || !hwid) return null;
   const raw = await env.KEYS_KV.get(`tok:${token}`);
-  if (!raw) return false;
+  if (!raw) return null;
   try {
-    return JSON.parse(raw).hwid === hwid;
+    const info = JSON.parse(raw);
+    return info.hwid === hwid ? info : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -1107,12 +1158,14 @@ export default {
       } catch (e) {
         probe = String(e);
       }
-      const p = await pkgNames(env);
+      const p = await pkgNames(env, "");
+      const f = await pkgNames(env, "free/");
       return json({
         kv,
         probe,
         r2: !!env.PKG,
         pkgs: p.names.length,
+        freePkgs: f.names.length,
         pkgErr: p.err,
         token: !!env.BOT_TOKEN,
         masterTail: masterOf(env).slice(-4),
@@ -1213,8 +1266,9 @@ export default {
     }
 
     if (path === "/catalog") {
-      const p = await pkgNames(env);
-      return json({ ok: true, packs: p.names, err: p.err });
+      const tier = url.searchParams.get("tier") === "free" ? "free" : "paid";
+      const p = await pkgNames(env, tier === "free" ? "free/" : "");
+      return json({ ok: true, packs: p.names, err: p.err, tier });
     }
 
     if (path.startsWith("/pkg/")) {
@@ -1222,8 +1276,10 @@ export default {
       const h = request.headers.get("h") || url.searchParams.get("h") || "";
       const t = request.headers.get("t") || url.searchParams.get("t") || "";
       if (!h) return json({ ok: false, reason: "hwid" }, 401);
-      if (!(await tokenOk(env, t, h))) return json({ ok: false, reason: "token" }, 401);
-      const buf = await pkgGet(env, name);
+      const info = await tokenInfo(env, t, h);
+      if (!info) return json({ ok: false, reason: "token" }, 401);
+      const esGratis = FREE_RE.test(String(info.key || "").toUpperCase());
+      const buf = await pkgGet(env, name, esGratis ? "free/" : "");
       if (!buf) return json({ ok: false, reason: "missing" }, 404);
       return new Response(buf, {
         headers: { "content-type": "application/octet-stream", "cache-control": "no-store" }
