@@ -1,5 +1,5 @@
 // VEEX · worker — gratis por dispositivo en la app, ventas y moderación en el bot
-// App: /health /diag /state /validate /session /catalog /foto/<n> /pkg/<n> /free/status /free/issue
+// App: /health /diag /state /validate /session /catalog /foto/<n> /video/<n> /pkg/<n> /free/status /free/issue
 // Bot: panel admin, revendedores, anti-link, bienvenidas, promos
 
 const APP_SECRET = "VEEX-APP-K3X9";
@@ -736,7 +736,7 @@ async function onCallback(env, cq) {
         env,
         chat,
         mid,
-        `📦 Manda el archivo .3106 o la foto .jpg y la subo con su nombre.\n\nAhora hay: ${p.names.length}`,
+        `📦 Manda el archivo .3106, la foto .jpg o el video .mp4 y lo subo con su nombre.\n\nAhora hay: ${p.names.length}`,
         kb([backRow("m")])
       );
     }
@@ -849,11 +849,11 @@ async function onText(env, msg) {
 
   if (r === "admin" && msg.document) {
     const name = (msg.document.file_name || "").trim();
-    if (!/^[A-Za-z0-9_\-\.]+\.(3106|jpg)$/.test(name)) {
+    if (!/^[A-Za-z0-9_\-\.]+\.(3106|jpg|mp4)$/.test(name)) {
       return send(
         env,
         chat,
-        "Nombre inválido. Tiene que terminar en <code>.3106</code> o <code>.jpg</code>.",
+        "Nombre inválido. Tiene que terminar en <code>.3106</code>, <code>.jpg</code> o <code>.mp4</code>.",
         kb([backRow("m")])
       );
     }
@@ -878,7 +878,19 @@ async function onText(env, msg) {
 
   if (text === "/id") return send(env, chat, `<code>${chat}</code>`);
 
-  if (text.startsWith("/start")) return menu(env, chat, 0);
+  if (text.startsWith("/start")) {
+    const payload = text.split(/\s+/)[1] || "";
+    if (payload === "gratis") {
+      const link = `https://t.me/Brouhsresellers_bot?start=ref_${chat}`;
+      return send(
+        env,
+        chat,
+        `🎁 <b>KEY GRATIS · 1 DÍA</b>\n\nInvita a una persona al canal y te doy tu key de 1 día.\n\n1. Comparte tu link.\n2. La persona entra al canal.\n3. Te llega la key aquí.\n\nTu link:\n<code>${link}</code>`,
+        kb([[{ text: "📢 ENTRAR AL CANAL", url: "https://t.me/levibrouhs" }], contactRow()])
+      );
+    }
+    return menu(env, chat, 0);
+  }
   if (text === "/menu") return menu(env, chat, 0);
   if (text === "/gratis" || text === "/key") {
     return send(
@@ -1156,6 +1168,43 @@ export default {
       if (!obj) return json({ ok: false, reason: "missing" }, 404);
       return new Response(obj.body, {
         headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=3600" }
+      });
+    }
+
+    if (path.startsWith("/video/")) {
+      const name = path.slice(7);
+      if (!env.PKG) return json({ ok: false, reason: "sin binding" }, 404);
+      const head = await env.PKG.head(name);
+      if (!head) return json({ ok: false, reason: "missing" }, 404);
+      const size = head.size;
+      const tipo = name.endsWith(".mp4") ? "video/mp4" : "application/octet-stream";
+      const range = request.headers.get("range");
+      if (range) {
+        const m = /bytes=(\d*)-(\d*)/.exec(range) || [];
+        const ini = m[1] ? parseInt(m[1], 10) : 0;
+        const fin = m[2] ? Math.min(parseInt(m[2], 10), size - 1) : size - 1;
+        const obj = await env.PKG.get(name, { range: { offset: ini, length: fin - ini + 1 } });
+        if (!obj) return json({ ok: false, reason: "missing" }, 404);
+        return new Response(obj.body, {
+          status: 206,
+          headers: {
+            "content-type": tipo,
+            "content-range": `bytes ${ini}-${fin}/${size}`,
+            "content-length": String(fin - ini + 1),
+            "accept-ranges": "bytes",
+            "cache-control": "public, max-age=86400"
+          }
+        });
+      }
+      const obj = await env.PKG.get(name);
+      if (!obj) return json({ ok: false, reason: "missing" }, 404);
+      return new Response(obj.body, {
+        headers: {
+          "content-type": tipo,
+          "content-length": String(size),
+          "accept-ranges": "bytes",
+          "cache-control": "public, max-age=86400"
+        }
       });
     }
 
