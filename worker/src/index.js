@@ -309,6 +309,7 @@ Elige:`;
 
 function publicKb() {
   return kb([
+    [{ text: "🆓 KEY GRATIS · 1 DÍA", callback_data: "free" }],
     [{ text: "💳 COMPRAR KEY", url: CONTACT }],
     [{ text: "🤝 SER REVENDEDOR", url: CONTACT }],
     [{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }, { text: "💬 GRUPO", url: GRUPO_URL }],
@@ -640,6 +641,31 @@ async function onCallback(env, cq) {
 
   if (data === "m") return menu(env, chat, mid);
 
+  if (data === "free") {
+    const ya = await env.KEYS_KV.get(`free:${chat}`);
+    if (ya) {
+      const info = await readKey(env, ya);
+      if (info && (!info.exp || info.exp > Date.now())) {
+        return edit(
+          env,
+          chat,
+          mid,
+          `🆓 Ya tienes tu key gratis:\n\n<code>${ya}</code>\nVence en ${left(info.exp)}\n\nUn solo dispositivo.`,
+          kb([backRow("m")])
+        );
+      }
+    }
+    const key = await createKey(env, { dur: 86400000, hours: 24, free: true }, chat);
+    await env.KEYS_KV.put(`free:${chat}`, key);
+    return edit(
+      env,
+      chat,
+      mid,
+      `🆓 <b>KEY GRATIS · 1 DÍA</b>\n\n<code>${key}</code>\n\nUn solo dispositivo.\nSolo los 3 parches de la gratis.`,
+      kb([backRow("m")])
+    );
+  }
+
   if (head === "d") return keyDetail(env, chat, mid, data.slice(2), r === "reseller" ? "rk:0" : "k:0");
 
   if (head === "rst") {
@@ -921,8 +947,12 @@ async function onText(env, msg) {
       return send(
         env,
         chat,
-        `🎁 <b>KEY GRATIS · 1 DÍA</b>\n\nInvita a una persona al canal y te doy tu key de 1 día.\n\n1. Comparte tu link.\n2. La persona entra al canal.\n3. Te llega la key aquí.\n\nTu link:\n<code>${link}</code>`,
-        kb([[{ text: "📢 ENTRAR AL CANAL", url: "https://t.me/levibrouhs" }], contactRow()])
+        `🎁 <b>KEY GRATIS · 1 DÍA</b>\n\nToca el botón para sacar la tuya.\n\nTambién puedes invitar a alguien al canal y te doy otra.\n\nTu link:\n<code>${link}</code>`,
+        kb([
+          [{ text: "🆓 SACAR MI KEY", callback_data: "free" }],
+          [{ text: "📢 ENTRAR AL CANAL", url: "https://t.me/levibrouhs" }],
+          contactRow()
+        ])
       );
     }
     return menu(env, chat, 0);
