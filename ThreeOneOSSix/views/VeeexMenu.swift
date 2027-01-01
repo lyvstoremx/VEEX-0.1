@@ -468,23 +468,39 @@ enum VeeexPackages {
     static func fetch(_ name: String) async throws -> Data {
         guard let token = VeeexGate.token, !token.isEmpty else { throw VeeexNetError.session }
 
-        var comps = URLComponents(string: "\(VeeexGate.base)/pkg/\(name).3106")!
-        comps.queryItems = [
-            URLQueryItem(name: "t", value: token),
-            URLQueryItem(name: "h", value: VeeexHWID.value)
-        ]
-        guard let url = comps.url else { throw VeeexNetError.download(name) }
+        var datos = Data()
+        var partes = 1
+        var total = -1
+        var i = 0
 
-        let (data, response) = try await URLSession.shared.data(from: url)
-        guard let http = response as? HTTPURLResponse else {
-            throw VeeexNetError.download(name)
+        while i < partes {
+            var comps = URLComponents(string: "\(VeeexGate.base)/pkg/\(name).3106")!
+            comps.queryItems = [
+                URLQueryItem(name: "t", value: token),
+                URLQueryItem(name: "h", value: VeeexHWID.value),
+                URLQueryItem(name: "i", value: "\(i)")
+            ]
+            guard let url = comps.url else { throw VeeexNetError.download(name) }
+
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard let http = response as? HTTPURLResponse else {
+                throw VeeexNetError.download(name)
+            }
+            if http.statusCode == 401 || http.statusCode == 403 { throw VeeexNetError.session }
+            if http.statusCode == 404 { throw VeeexNetError.download("\(name) no está") }
+            guard http.statusCode == 200 else {
+                throw VeeexNetError.download("\(name) \(http.statusCode)")
+            }
+
+            partes = Int(http.value(forHTTPHeaderField: "x-parts") ?? "1") ?? 1
+            if total < 0 { total = Int(http.value(forHTTPHeaderField: "x-size") ?? "0") ?? 0 }
+            datos.append(data)
+            i += 1
         }
-        if http.statusCode == 401 || http.statusCode == 403 { throw VeeexNetError.session }
-        if http.statusCode == 404 { throw VeeexNetError.download("\(name) no está") }
-        guard http.statusCode == 200, !data.isEmpty else {
-            throw VeeexNetError.download("\(name) \(http.statusCode)")
-        }
-        return data
+
+        guard !datos.isEmpty else { throw VeeexNetError.download(name) }
+        if total > 0, datos.count != total { throw VeeexNetError.download(name) }
+        return datos
     }
 }
 
@@ -495,8 +511,9 @@ enum VeeexCatalogStore {
 
     static func has(_ name: String) -> Bool { names.contains(name) }
 
-    static func load() async throws {
-        guard let url = URL(string: VeeexGate.base + "/catalog?t=\(Int(Date().timeIntervalSince1970))") else {
+    static func load(free: Bool = false) async throws {
+        let tier = free ? "free" : "paid"
+        guard let url = URL(string: VeeexGate.base + "/catalog?tier=\(tier)&t=\(Int(Date().timeIntervalSince1970))") else {
             return
         }
         var request = URLRequest(url: url)
@@ -846,10 +863,14 @@ enum VeeexKey {
     static var master: String { masterParts.joined() }
 
     private static let paidPattern = #"^VEEX(-[A-Z0-9]{4}){2,6}$"#
-    private static let freePattern = #"^VEEX-FREE-[0-9]{1,2}HRS-[A-Z0-9]{4}-[A-Z0-9]{4}$"#
+    private static let freePattern = #"^VEEX-FREE(-[A-Z0-9]{4}){5}$"#
 
     static func normalize(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+
+    static func isFree(_ raw: String) -> Bool {
+        normalize(raw).hasPrefix("VEEX-FREE-")
     }
 
     static func isValidFormat(_ raw: String) -> Bool {
@@ -2002,7 +2023,7 @@ struct VeeexBanner: UIViewRepresentable {
             if url != nil { break }
         }
         if url == nil {
-            url = URL(string: VeeexGate.base + "/video/banner.mp4")
+            url = URL(string: VeeexGate.base + "/video/banner.mp4.mov")
         }
         guard let url else { return view }
 
@@ -2158,7 +2179,7 @@ struct VeeexKeyView: View {
 
                 HStack(spacing: 6) {
                     Circle().fill(rojo).frame(width: 5, height: 5)
-                    Text("Invita a alguien al canal y te doy 1 día gratis.")
+                    Text("Saca tu key de 1 día en el bot.")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(suave)
                     Spacer()
@@ -3340,7 +3361,7 @@ struct VeeexMenuView: View {
         loading = true
         loadError = nil
         do {
-            try await VeeexCatalogStore.load()
+            try await VeeexCatalogStore.load(free: VeeexKey.isFree(storedKey))
         } catch {
             loadError = error.localizedDescription
         }
