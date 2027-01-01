@@ -303,6 +303,32 @@ async function role(env, id) {
   return "user";
 }
 
+// ---------- invitaciones ----------
+
+async function checkRef(env, chat) {
+  const ref = await env.KEYS_KV.get(`ref:${chat}`);
+  if (!ref) return "none";
+  if (await env.KEYS_KV.get(`refdone:${chat}`)) return "none";
+  const m = await tg(env, "getChatMember", { chat_id: CANAL, user_id: chat });
+  const st = m?.result?.status;
+  if (!st || st === "left" || st === "kicked") return "pending";
+
+  await env.KEYS_KV.put(`refdone:${chat}`, "1");
+
+  let key = await env.KEYS_KV.get(`free:${ref}`);
+  if (!key) {
+    key = await createKey(env, { dur: 86400000, hours: 24, free: true }, ref);
+    await env.KEYS_KV.put(`free:${ref}`, key);
+  }
+  await send(
+    env,
+    ref,
+    `🎁 <b>KEY GRATIS · 1 DÍA</b>\n\nTu invitado entró al canal.\n\n<code>${key}</code>\n\nUn solo dispositivo.`,
+    kb([backRow("m")])
+  );
+  return "ok";
+}
+
 // ---------- menús ----------
 
 const WELCOME = `🖤 <b>VEEX</b>
@@ -947,6 +973,21 @@ async function onText(env, msg) {
 
   if (text.startsWith("/start")) {
     const payload = text.split(/\s+/)[1] || "";
+    if (payload.startsWith("ref_")) {
+      const ref = payload.slice(4);
+      if (ref && ref !== String(chat)) {
+        await env.KEYS_KV.put(`ref:${chat}`, ref, { expirationTtl: 2592000 });
+      }
+    }
+    const refState = await checkRef(env, chat);
+    if (refState === "pending") {
+      return send(
+        env,
+        chat,
+        "Para que tu invitación cuente, entra al canal y vuelve a abrir el bot.",
+        kb([[{ text: "📢 ENTRAR AL CANAL", url: "https://t.me/levibrouhs" }]])
+      );
+    }
     if (payload === "gratis") {
       const link = `https://t.me/Brouhsresellers_bot?start=ref_${chat}`;
       return send(
@@ -962,7 +1003,10 @@ async function onText(env, msg) {
     }
     return menu(env, chat, 0);
   }
-  if (text === "/menu") return menu(env, chat, 0);
+  if (text === "/menu") {
+    await checkRef(env, chat);
+    return menu(env, chat, 0);
+  }
   if (text === "/gratis" || text === "/key") {
     return send(
       env,
