@@ -2650,9 +2650,10 @@ struct VeeexMenuView: View {
     private var pjNames: [String] { holosFor(VeeexCatalog.pjPrefix) }
 
     private func aims(antena: Bool) -> [VeeexAim] {
-        antena
+        let todos: [VeeexAim] = antena
             ? [.headAntena, .cuelloAntena, .pechoAntena, .dragAntena]
             : [.head, .cuello, .pecho, .drag]
+        return todos.filter { exists($0.packageName) }
     }
 
     var body: some View {
@@ -3072,7 +3073,8 @@ struct VeeexMenuView: View {
     }
 
     private func aimList(antena: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let lista = aims(antena: antena)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.circle")
                     .font(.system(size: 10))
@@ -3085,9 +3087,23 @@ struct VeeexMenuView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(spacing: 8) {
-                ForEach(Array(aims(antena: antena).enumerated()), id: \.element) { index, option in
-                    aimRow(option, number: index + 1)
+            if lista.isEmpty {
+                Text("Todavía no hay parches en este apartado.")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(VeeexLight.suave)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 22)
+                    .background(VeeexLight.hueso)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(VeeexLight.linea, lineWidth: 1)
+                    )
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(Array(lista.enumerated()), id: \.element) { index, option in
+                        aimRow(option, number: index + 1)
+                    }
                 }
             }
         }
