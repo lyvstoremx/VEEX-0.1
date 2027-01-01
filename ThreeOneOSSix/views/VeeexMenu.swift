@@ -2001,6 +2001,9 @@ struct VeeexBanner: UIViewRepresentable {
                 ?? Bundle.main.url(forResource: "banner", withExtension: ext)
             if url != nil { break }
         }
+        if url == nil {
+            url = URL(string: VeeexGate.base + "/video/banner.mp4")
+        }
         guard let url else { return view }
 
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
@@ -2125,9 +2128,37 @@ struct VeeexKeyView: View {
                     editor
                 }
 
+                Button {
+                    if let url = URL(string: "https://t.me/Brouhsresellers_bot?start=gratis") {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "gift.fill")
+                            .font(.system(size: 12))
+                        Text("KEY GRATIS")
+                            .font(.system(size: 12, weight: .black))
+                            .tracking(1.6)
+                        Spacer()
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundStyle(rojo)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 13)
+                    .frame(maxWidth: .infinity)
+                    .background(caja)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(rojo.opacity(0.45), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+
                 HStack(spacing: 6) {
                     Circle().fill(rojo).frame(width: 5, height: 5)
-                    Text("Sin keys gratis. Pide la tuya en el canal.")
+                    Text("Invita a alguien al canal y te doy 1 día gratis.")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(suave)
                     Spacer()
