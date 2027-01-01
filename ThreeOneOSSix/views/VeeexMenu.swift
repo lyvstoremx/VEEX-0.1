@@ -2016,27 +2016,17 @@ struct VeeexBanner: UIViewRepresentable {
         view.backgroundColor = .black
         view.playerLayer.videoGravity = .resizeAspectFill
 
-        var url: URL?
-        for ext in ["mp4", "mov", "m4v"] {
-            url = Bundle.main.url(forResource: "banner", withExtension: ext, subdirectory: "Patches")
-                ?? Bundle.main.url(forResource: "banner", withExtension: ext)
-            if url != nil { break }
+        if let local = VeeexBanner.cached() {
+            VeeexBanner.play(local, view: view, coord: context.coordinator)
+            return view
         }
-        if url == nil {
-            url = URL(string: VeeexGate.base + "/video/banner.mp4.mov")
+
+        VeeexBanner.download { url in
+            guard let url else { return }
+            DispatchQueue.main.async {
+                VeeexBanner.play(url, view: view, coord: context.coordinator)
+            }
         }
-        guard let url else { return view }
-
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-
-        let player = AVQueuePlayer()
-        player.actionAtItemEnd = .none
-        let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-        context.coordinator.player = player
-        context.coordinator.looper = looper
-        view.player = player
-        player.play()
         return view
     }
 
@@ -2054,6 +2044,49 @@ struct VeeexBanner: UIViewRepresentable {
     final class Coordinator {
         var player: AVQueuePlayer?
         var looper: AVPlayerLooper?
+    }
+
+    static func cached() -> URL? {
+        guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        for name in ["banner.mov", "banner.mp4"] {
+            let u = dir.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: u.path) { return u }
+        }
+        return nil
+    }
+
+    static func download(_ done: @escaping (URL?) -> Void) {
+        guard let remote = URL(string: VeeexGate.base + "/video/banner.mp4.mov") else {
+            done(nil)
+            return
+        }
+        URLSession.shared.downloadTask(with: remote) { tmp, _, _ in
+            guard let tmp,
+                  let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+                done(nil)
+                return
+            }
+            let dest = dir.appendingPathComponent("banner.mov")
+            try? FileManager.default.removeItem(at: dest)
+            do {
+                try FileManager.default.moveItem(at: tmp, to: dest)
+                done(dest)
+            } catch {
+                done(nil)
+            }
+        }.resume()
+    }
+
+    static func play(_ url: URL, view: VeeexPlayerView, coord: Coordinator) {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
+        let player = AVQueuePlayer()
+        player.actionAtItemEnd = .none
+        let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        coord.player = player
+        coord.looper = looper
+        view.player = player
+        player.play()
     }
 }
 
@@ -2079,9 +2112,9 @@ struct VeeexKeyView: View {
     @State private var error: String?
     @State private var busy = false
 
-    private let tinta = Color.black
-    private let suave = Color(white: 0.45)
-    private let caja = Color(white: 0.96)
+    private let tinta = Color.white
+    private let suave = Color(white: 0.70)
+    private let caja = Color.white.opacity(0.10)
     private let rojo = VeeexLight.rojo
 
     private var hasStored: Bool { !storedKey.isEmpty }
@@ -2091,109 +2124,115 @@ struct VeeexKeyView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                VStack(spacing: 5) {
-                    Text("VEEX")
-                        .font(.system(size: 30, weight: .black))
-                        .tracking(7)
-                        .foregroundStyle(tinta)
-                    Text("versión \(VeeexVersion.marketing)")
-                        .font(.system(size: 9, weight: .bold))
-                        .tracking(2)
-                        .foregroundStyle(suave)
-                }
-                .padding(.top, 24)
+        ZStack {
+            VeeexBanner()
+                .ignoresSafeArea()
+                .offset(y: -60)
 
-                ZStack(alignment: .bottomTrailing) {
-                    VeeexBanner()
+            LinearGradient(
+                colors: [
+                    Color.black.opacity(0.30),
+                    Color.black.opacity(0.70),
+                    Color.black.opacity(0.94)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
 
-                    Text("Levi")
-                        .font(.system(size: 11, weight: .heavy))
-                        .tracking(2)
-                        .foregroundStyle(.white.opacity(0.88))
-                        .shadow(color: .black.opacity(0.85), radius: 4, y: 1)
-                        .padding(12)
-                }
-                .frame(height: 230)
-                .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(rojo.opacity(0.35), lineWidth: 1.5)
-                )
-                .shadow(color: rojo.opacity(0.30), radius: 22, y: 8)
-
-                VStack(spacing: 7) {
-                    Text("KEY")
-                        .font(.system(size: 26, weight: .black))
-                        .tracking(4)
-                        .foregroundStyle(tinta)
-                    Capsule()
-                        .fill(rojo)
-                        .frame(width: 34, height: 3)
-                    Text("VEEX PREMIUM")
-                        .font(.system(size: 11, weight: .black))
-                        .tracking(3)
-                        .foregroundStyle(rojo)
-                }
-
-                VeeexSupportBadge(
-                    supported: VeeexSupport.isSupported,
-                    detail: "\(VeeexSupport.currentText) · \(VeeexSupport.rangeText)"
-                )
-
-                if hasStored {
-                    savedPanel
-                } else {
-                    editor
-                }
-
-                Button {
-                    if let url = URL(string: "https://t.me/Brouhsresellers_bot?start=gratis") {
-                        UIApplication.shared.open(url)
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "gift.fill")
-                            .font(.system(size: 12))
-                        Text("KEY GRATIS")
-                            .font(.system(size: 12, weight: .black))
-                            .tracking(1.6)
+            ScrollView {
+                VStack(spacing: 16) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("VEEX")
+                                .font(.system(size: 30, weight: .black))
+                                .tracking(7)
+                                .foregroundStyle(tinta)
+                            Text("versión \(VeeexVersion.marketing)")
+                                .font(.system(size: 9, weight: .bold))
+                                .tracking(2)
+                                .foregroundStyle(suave)
+                        }
                         Spacer()
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10, weight: .bold))
+                        Text("Levi")
+                            .font(.system(size: 11, weight: .heavy))
+                            .tracking(2)
+                            .foregroundStyle(.white.opacity(0.85))
+                            .shadow(color: .black.opacity(0.85), radius: 4, y: 1)
                     }
-                    .foregroundStyle(rojo)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 13)
-                    .frame(maxWidth: .infinity)
-                    .background(caja)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(rojo.opacity(0.45), lineWidth: 1)
+                    .padding(.top, 18)
+
+                    VStack(spacing: 7) {
+                        Text("KEY")
+                            .font(.system(size: 26, weight: .black))
+                            .tracking(4)
+                            .foregroundStyle(tinta)
+                        Capsule()
+                            .fill(rojo)
+                            .frame(width: 34, height: 3)
+                        Text("VEEX PREMIUM")
+                            .font(.system(size: 11, weight: .black))
+                            .tracking(3)
+                            .foregroundStyle(rojo)
+                    }
+
+                    VeeexSupportBadge(
+                        supported: VeeexSupport.isSupported,
+                        detail: "\(VeeexSupport.currentText) · \(VeeexSupport.rangeText)"
                     )
-                }
-                .buttonStyle(.plain)
 
-                HStack(spacing: 6) {
-                    Circle().fill(rojo).frame(width: 5, height: 5)
-                    Text("Saca tu key de 1 día en el bot.")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(suave)
-                    Spacer()
-                }
-                .padding(.top, 2)
+                    if hasStored {
+                        savedPanel
+                    } else {
+                        editor
+                    }
 
-                VeeexContacts(tint: tinta, edge: suave)
-                VeeexCopyright()
-                Spacer(minLength: 30)
+                    Button {
+                        if let url = URL(string: "https://t.me/Brouhsresellers_bot?start=gratis") {
+                            UIApplication.shared.open(url)
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "gift.fill")
+                                .font(.system(size: 12))
+                            Text("KEY GRATIS")
+                                .font(.system(size: 12, weight: .black))
+                                .tracking(1.6)
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .foregroundStyle(rojo)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 13)
+                        .frame(maxWidth: .infinity)
+                        .background(caja)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(rojo.opacity(0.45), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    HStack(spacing: 6) {
+                        Circle().fill(rojo).frame(width: 5, height: 5)
+                        Text("Saca tu key de 1 día en el bot.")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(suave)
+                        Spacer()
+                    }
+                    .padding(.top, 2)
+
+                    VeeexContacts(tint: tinta, edge: suave)
+                    VeeexCopyright()
+                    Spacer(minLength: 30)
+                }
+                .padding(.horizontal, 22)
             }
-            .padding(.horizontal, 22)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .background(Color.white.ignoresSafeArea())
-        .scrollDismissesKeyboard(.interactively)
+        .background(Color.black.ignoresSafeArea())
         .onAppear { key = storedKey }
     }
 
@@ -2271,7 +2310,7 @@ struct VeeexKeyView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(rojo.opacity(0.22), lineWidth: 1)
+                .stroke(rojo.opacity(0.30), lineWidth: 1)
         )
     }
 
@@ -2286,7 +2325,7 @@ struct VeeexKeyView: View {
                     .multilineTextAlignment(.center)
                     .padding(.vertical, 8)
                     .overlay(alignment: .bottom) {
-                        Rectangle().fill(rojo.opacity(0.45)).frame(height: 1.5)
+                        Rectangle().fill(rojo.opacity(0.55)).frame(height: 1.5)
                     }
                     .onChange(of: key) { newValue in
                         let normalized = VeeexKey.normalize(newValue)
