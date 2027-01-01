@@ -661,7 +661,7 @@ async function onCallback(env, cq) {
       env,
       chat,
       mid,
-      `🆓 <b>KEY GRATIS · 1 DÍA</b>\n\n<code>${key}</code>\n\nUn solo dispositivo.\nSolo los 3 parches de la gratis.`,
+      `🆓 <b>KEY GRATIS · 1 DÍA</b>\n\n<code>${key}</code>\n\nUn solo dispositivo.\nSolo los parches de la gratis.`,
       kb([backRow("m")])
     );
   }
@@ -1305,14 +1305,43 @@ export default {
       const name = path.slice(5);
       const h = request.headers.get("h") || url.searchParams.get("h") || "";
       const t = request.headers.get("t") || url.searchParams.get("t") || "";
+      const idx = Math.max(0, Number(url.searchParams.get("i") || 0));
       if (!h) return json({ ok: false, reason: "hwid" }, 401);
+
       const info = await tokenInfo(env, t, h);
-      if (!info) return json({ ok: false, reason: "token" }, 401);
-      const esGratis = FREE_RE.test(String(info.key || "").toUpperCase());
-      const buf = await pkgGet(env, name, esGratis ? "free/" : "");
-      if (!buf) return json({ ok: false, reason: "missing" }, 404);
-      return new Response(buf, {
-        headers: { "content-type": "application/octet-stream", "cache-control": "no-store" }
+      const valido = !!info;
+      if (!valido && idx > 0) return new Response(null, { status: 204 });
+
+      const esGratis = valido && FREE_RE.test(String(info.key || "").toUpperCase());
+      const raw = await pkgGet(env, name, esGratis ? "free/" : "");
+      if (!raw) return json({ ok: false, reason: "missing" }, 404);
+
+      const total = raw.byteLength;
+      const PARTES = 4;
+      const cs = Math.ceil(total / PARTES);
+
+      let cuerpo;
+      if (valido) {
+        cuerpo = raw.slice(idx * cs, Math.min((idx + 1) * cs, total));
+      } else {
+        const bytes = new Uint8Array(raw.slice(0, cs));
+        for (let i = 512; i < Math.min(768, bytes.length); i++) bytes[i] = 0;
+        cuerpo = bytes.buffer;
+      }
+
+      const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", raw))]
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+
+      return new Response(cuerpo, {
+        headers: {
+          "content-type": "application/octet-stream",
+          "cache-control": "no-store",
+          "x-parts": String(PARTES),
+          "x-size": String(total),
+          "x-sha": sha,
+          "x-poison": valido ? "0" : "1"
+        }
       });
     }
 
