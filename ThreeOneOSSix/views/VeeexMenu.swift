@@ -2014,7 +2014,7 @@ struct VeeexBanner: UIViewRepresentable {
     func makeUIView(context: Context) -> VeeexPlayerView {
         let view = VeeexPlayerView()
         view.backgroundColor = .black
-        view.playerLayer.videoGravity = .resizeAspectFill
+        view.playerLayer.videoGravity = .resizeAspect
 
         if let local = VeeexBanner.cached() {
             VeeexBanner.play(local, view: view, coord: context.coordinator)
@@ -2127,7 +2127,6 @@ struct VeeexKeyView: View {
         ZStack {
             VeeexBanner()
                 .ignoresSafeArea()
-                .offset(y: -60)
 
             LinearGradient(
                 colors: [
