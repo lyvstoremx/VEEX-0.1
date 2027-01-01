@@ -115,14 +115,18 @@ async function versionOk(env, v) {
 // los de la gratis viven en "free/", los de la paga en la raíz.
 
 async function pkgGet(env, name, prefix = "") {
+  const base = name.endsWith(".3106") ? name.slice(0, -5) : name;
+  const tries = [prefix + base + ".3106", prefix + base];
   try {
     if (env.PKG) {
-      const obj = await env.PKG.get(prefix + name + ".3106");
-      if (obj) return obj.arrayBuffer();
+      for (const key of tries) {
+        const obj = await env.PKG.get(key);
+        if (obj) return obj.arrayBuffer();
+      }
     }
   } catch {}
   if (prefix) return null;
-  return (await env.PACKS_KV.get(name, "arrayBuffer")) || null;
+  return (await env.PACKS_KV.get(base, "arrayBuffer")) || null;
 }
 
 async function pkgPut(env, name, buf, prefix = "") {
@@ -131,7 +135,8 @@ async function pkgPut(env, name, buf, prefix = "") {
 }
 
 async function pkgDelete(env, name, prefix = "") {
-  const tries = [prefix + name, prefix + name + ".3106"];
+  const base = name.endsWith(".3106") ? name.slice(0, -5) : name;
+  const tries = [prefix + base, prefix + base + ".3106"];
   let n = 0;
   try {
     if (env.PKG) {
@@ -146,7 +151,7 @@ async function pkgDelete(env, name, prefix = "") {
   } catch {}
   if (!prefix) {
     try {
-      for (const key of [name, name + ".3106"]) {
+      for (const key of [base, base + ".3106"]) {
         const got = await env.PACKS_KV.get(key);
         if (got) {
           await env.PACKS_KV.delete(key);
