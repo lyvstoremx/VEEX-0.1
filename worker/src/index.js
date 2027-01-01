@@ -342,6 +342,7 @@ Elige:`;
 function publicKb() {
   return kb([
     [{ text: "🆓 KEY GRATIS · 1 DÍA", callback_data: "free" }],
+    [{ text: "🔓 LIBERAR MI DISPOSITIVO", callback_data: "reset" }],
     [{ text: "💳 COMPRAR KEY", url: CONTACT }],
     [{ text: "🤝 SER REVENDEDOR", url: CONTACT }],
     [{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }, { text: "💬 GRUPO", url: GRUPO_URL }],
@@ -672,6 +673,17 @@ async function onCallback(env, cq) {
   await ack(env, cq.id);
 
   if (data === "m") return menu(env, chat, mid);
+
+  if (data === "reset") {
+    await env.KEYS_KV.put(`sess:${chat}`, "reset", { expirationTtl: 300 });
+    return edit(
+      env,
+      chat,
+      mid,
+      `🔓 <b>LIBERAR DISPOSITIVO</b>\n\nManda tu key y la libero de este teléfono.\n\nLa paga tiene 5 liberaciones por key.\nLa gratis, 1.`,
+      kb([backRow("m")])
+    );
+  }
 
   if (data === "free") {
     const ya = await env.KEYS_KV.get(`free:${chat}`);
@@ -1116,6 +1128,31 @@ async function onText(env, msg) {
   }
 
   const sess = await env.KEYS_KV.get(`sess:${chat}`);
+  if (sess === "reset") {
+    await env.KEYS_KV.delete(`sess:${chat}`);
+    const k = text.toUpperCase();
+    const info = await readKey(env, k);
+    if (!info) return send(env, chat, "No existe esa key.", kb([backRow("m")]));
+    const esGratis = FREE_RE.test(k);
+    const max = esGratis ? 1 : 5;
+    const usados = Number((await env.KEYS_KV.get(`rst:${k}`)) || 0);
+    if (usados >= max) {
+      return send(
+        env,
+        chat,
+        `Ya usaste las ${max} liberaciones de esa key.`,
+        kb([backRow("m")])
+      );
+    }
+    await resetKey(env, k);
+    await env.KEYS_KV.put(`rst:${k}`, String(usados + 1));
+    return send(
+      env,
+      chat,
+      `🔓 Listo, tu dispositivo quedó libre.\n\n<code>${k}</code>\nLiberaciones usadas: ${usados + 1}/${max}`,
+      kb([backRow("m")])
+    );
+  }
   if (sess === "search") {
     await env.KEYS_KV.delete(`sess:${chat}`);
     const k = text.toUpperCase();
