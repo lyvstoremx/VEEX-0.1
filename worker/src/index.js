@@ -315,15 +315,16 @@ async function checkRef(env, chat) {
 
   await env.KEYS_KV.put(`refdone:${chat}`, "1");
 
-  let key = await env.KEYS_KV.get(`free:${ref}`);
-  if (!key) {
-    key = await createKey(env, { dur: 86400000, hours: 24, free: true }, ref);
-    await env.KEYS_KV.put(`free:${ref}`, key);
-  }
+  const key = await createKey(env, { dur: 86400000, hours: 24, free: true }, ref);
+  await env.KEYS_KV.put(`free:${ref}`, key);
+
+  const total = Number((await env.KEYS_KV.get(`refcount:${ref}`)) || 0) + 1;
+  await env.KEYS_KV.put(`refcount:${ref}`, String(total));
+
   await send(
     env,
     ref,
-    `🎁 <b>KEY GRATIS · 1 DÍA</b>\n\nTu invitado entró al canal.\n\n<code>${key}</code>\n\nUn solo dispositivo.`,
+    `🎁 <b>KEY GRATIS · 1 DÍA</b>\n\nTu invitado entró al canal. Llevas ${total}.\n\n<code>${key}</code>\n\nUn solo dispositivo.`,
     kb([backRow("m")])
   );
   return "ok";
@@ -686,14 +687,16 @@ async function onCallback(env, cq) {
         );
       }
     }
-    const key = await createKey(env, { dur: 86400000, hours: 24, free: true }, chat);
-    await env.KEYS_KV.put(`free:${chat}`, key);
+    const link = `https://t.me/Brouhsresellers_bot?start=ref_${chat}`;
     return edit(
       env,
       chat,
       mid,
-      `🆓 <b>KEY GRATIS · 1 DÍA</b>\n\n<code>${key}</code>\n\nUn solo dispositivo.\nSolo los parches de la gratis.`,
-      kb([backRow("m")])
+      `🎁 <b>KEY GRATIS · 1 DÍA</b>\n\nInvita a una persona al canal y te doy tu key.\n\n1. Comparte tu link.\n2. La persona entra al canal.\n3. Ella vuelve a abrir el bot y te llega la key aquí.\n\nTu link:\n<code>${link}</code>`,
+      kb([
+        [{ text: "📢 ENTRAR AL CANAL", url: "https://t.me/levibrouhs" }],
+        backRow("m")
+      ])
     );
   }
 
@@ -988,14 +991,21 @@ async function onText(env, msg) {
         kb([[{ text: "📢 ENTRAR AL CANAL", url: "https://t.me/levibrouhs" }]])
       );
     }
+    if (refState === "ok") {
+      return send(
+        env,
+        chat,
+        "✅ Listo, tu invitación ya contó. Tu invitado ya tiene su key.",
+        kb([[{ text: "📢 CANAL", url: "https://t.me/levibrouhs" }]])
+      );
+    }
     if (payload === "gratis") {
       const link = `https://t.me/Brouhsresellers_bot?start=ref_${chat}`;
       return send(
         env,
         chat,
-        `🎁 <b>KEY GRATIS · 1 DÍA</b>\n\nToca el botón para sacar la tuya.\n\nTambién puedes invitar a alguien al canal y te doy otra.\n\nTu link:\n<code>${link}</code>`,
+        `🎁 <b>KEY GRATIS · 1 DÍA</b>\n\nInvita a una persona al canal y te doy tu key.\n\n1. Comparte tu link.\n2. La persona entra al canal.\n3. Ella vuelve a abrir el bot y te llega la key aquí.\n\nTu link:\n<code>${link}</code>`,
         kb([
-          [{ text: "🆓 SACAR MI KEY", callback_data: "free" }],
           [{ text: "📢 ENTRAR AL CANAL", url: "https://t.me/levibrouhs" }],
           contactRow()
         ])
