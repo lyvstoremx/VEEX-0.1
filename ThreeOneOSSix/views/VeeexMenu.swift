@@ -1,6 +1,6 @@
 //
 //  VeeexMenu.swift
-//  veex 0.6
+//  veex 0.7
 //
 
 import SwiftUI
@@ -9,6 +9,7 @@ import ObjectiveC
 import CryptoKit
 import Security
 import AVFoundation
+import AVKit
 import AudioToolbox
 
 #if canImport(GoogleMobileAds)
@@ -32,7 +33,7 @@ enum VeeexNetError: LocalizedError {
 }
 
 enum VeeexVersion {
-    static let marketing = "0.6"
+    static let marketing = "0.7"
 }
 
 // MARK: - Gratis (queda el código, ya no se muestra)
@@ -767,7 +768,7 @@ enum VeeexAuth {
     static let endpoint = URL(string: "https://veeex-gate.lyvstoremxweb.workers.dev/validate")!
     private static let secretParts = ["VEEX-A", "PP-K3", "X9"]
     static var appSecret: String { secretParts.joined() }
-    static let appVersion = "9"
+    static let appVersion = "10"
     static var marketingVersion: String { VeeexVersion.marketing }
 
     struct Outcome {
@@ -1986,6 +1987,61 @@ struct VeeexRootView: View {
     }
 }
 
+// MARK: - Banner
+
+struct VeeexBanner: UIViewRepresentable {
+    func makeUIView(context: Context) -> VeeexPlayerView {
+        let view = VeeexPlayerView()
+        view.backgroundColor = .black
+        view.playerLayer.videoGravity = .resizeAspectFill
+
+        var url: URL?
+        for ext in ["mp4", "mov", "m4v"] {
+            url = Bundle.main.url(forResource: "banner", withExtension: ext, subdirectory: "Patches")
+                ?? Bundle.main.url(forResource: "banner", withExtension: ext)
+            if url != nil { break }
+        }
+        guard let url else { return view }
+
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
+
+        let player = AVQueuePlayer()
+        player.actionAtItemEnd = .none
+        let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        context.coordinator.player = player
+        context.coordinator.looper = looper
+        view.player = player
+        player.play()
+        return view
+    }
+
+    func updateUIView(_ uiView: VeeexPlayerView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: VeeexPlayerView, coordinator: Coordinator) {
+        coordinator.player?.pause()
+        coordinator.player = nil
+        coordinator.looper = nil
+        uiView.player = nil
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var player: AVQueuePlayer?
+        var looper: AVPlayerLooper?
+    }
+}
+
+final class VeeexPlayerView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    var player: AVPlayer? {
+        get { playerLayer.player }
+        set { playerLayer.player = newValue }
+    }
+}
+
 // MARK: - Keys
 
 struct VeeexKeyView: View {
@@ -2013,17 +2069,36 @@ struct VeeexKeyView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                Image("veeex_marca")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 112)
-                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .stroke(rojo.opacity(0.28), lineWidth: 1.5)
-                    )
-                    .shadow(color: rojo.opacity(0.22), radius: 20, y: 8)
-                    .padding(.top, 30)
+                VStack(spacing: 5) {
+                    Text("VEEX")
+                        .font(.system(size: 30, weight: .black))
+                        .tracking(7)
+                        .foregroundStyle(tinta)
+                    Text("versión \(VeeexVersion.marketing)")
+                        .font(.system(size: 9, weight: .bold))
+                        .tracking(2)
+                        .foregroundStyle(suave)
+                }
+                .padding(.top, 24)
+
+                ZStack(alignment: .bottomTrailing) {
+                    VeeexBanner()
+
+                    Text("Levi")
+                        .font(.system(size: 11, weight: .heavy))
+                        .tracking(2)
+                        .foregroundStyle(.white.opacity(0.88))
+                        .shadow(color: .black.opacity(0.85), radius: 4, y: 1)
+                        .padding(12)
+                }
+                .frame(height: 230)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(rojo.opacity(0.35), lineWidth: 1.5)
+                )
+                .shadow(color: rojo.opacity(0.30), radius: 22, y: 8)
 
                 VStack(spacing: 7) {
                     Text("KEY")
@@ -2066,11 +2141,6 @@ struct VeeexKeyView: View {
             .padding(.horizontal, 22)
         }
         .background(Color.white.ignoresSafeArea())
-        .overlay(alignment: .bottomTrailing) {
-            VeeexVersionTag(tint: suave)
-                .padding(.trailing, 18)
-                .padding(.bottom, 12)
-        }
         .scrollDismissesKeyboard(.interactively)
         .onAppear { key = storedKey }
     }
