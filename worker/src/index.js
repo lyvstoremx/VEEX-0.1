@@ -736,7 +736,7 @@ async function onCallback(env, cq) {
         env,
         chat,
         mid,
-        `📦 Manda el archivo .3106, la foto .jpg o el video .mp4 y lo subo con su nombre.\n\nAhora hay: ${p.names.length}`,
+        `📦 Manda el archivo .3106, la foto .jpg o el video .mp4/.mov y lo subo con su nombre.\n\nAhora hay: ${p.names.length}`,
         kb([backRow("m")])
       );
     }
@@ -849,11 +849,11 @@ async function onText(env, msg) {
 
   if (r === "admin" && msg.document) {
     const name = (msg.document.file_name || "").trim();
-    if (!/^[A-Za-z0-9_\-\.]+\.(3106|jpg|mp4)$/.test(name)) {
+    if (!/^[A-Za-z0-9_\-\.]+\.(3106|jpg|mp4|mov)$/.test(name)) {
       return send(
         env,
         chat,
-        "Nombre inválido. Tiene que terminar en <code>.3106</code>, <code>.jpg</code> o <code>.mp4</code>.",
+        "Nombre inválido. Tiene que terminar en <code>.3106</code>, <code>.jpg</code>, <code>.mp4</code> o <code>.mov</code>.",
         kb([backRow("m")])
       );
     }
@@ -1177,7 +1177,11 @@ export default {
       const head = await env.PKG.head(name);
       if (!head) return json({ ok: false, reason: "missing" }, 404);
       const size = head.size;
-      const tipo = name.endsWith(".mp4") ? "video/mp4" : "application/octet-stream";
+      const tipo = name.endsWith(".mp4")
+        ? "video/mp4"
+        : name.endsWith(".mov")
+        ? "video/quicktime"
+        : "application/octet-stream";
       const range = request.headers.get("range");
       if (range) {
         const m = /bytes=(\d*)-(\d*)/.exec(range) || [];
